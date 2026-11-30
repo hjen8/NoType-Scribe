@@ -52,67 +52,13 @@ def get_dictionary_words() -> str:
 def transcribe_audio(file_path: str, return_meta: bool = False):
     keys = get_all_groq_keys()
     
-    custom_words = get_dictionary_words()
-    prompt_text = "這是一段繁體中文逐字稿。"
-    if custom_words:
-        from learning_manager import load_corrections
-        corrections = load_corrections()
-        
-        # 0. 【第 0 順位絕對先發】：日常系統與工作核心指令 (優先鎖死，100% 確保進駐 Whisper 前 50 bytes)
-        command_priority = ["收工", "SOP", "Skill", "王貞云"]
-
-        # 0.5 【核心電腦與檔案系統名詞】
-        core_computer = ["截圖", "如截圖", "金鑰", "S磁碟", "S碟", "磁碟", "程式", "磁碟機", "S槽", "主選單", "波浪鍵", "全對"]
-
-        # 0.8 【教學、出版與教材名詞】（身為高中教師日常高頻，防止錯聽為漢林、獎益）
-        teaching_priority = ["翰林", "講義", "教師本", "教用本", "學用本", "龍騰", "三民", "高中數學", "高中地理", "段考", "模考"]
-
-        # 1. 【第一順位先發】：親友與學生精選人名 (去重保留全名，避免佔滿 prompt 造成常態用語被腦補為人名)
-        name_priority = []
-        try:
-            import dictionary_manager
-            hierarchy = dictionary_manager.load_hierarchy()
-            for cat in hierarchy:
-                cat_name = cat.get("name", "")
-                if any(k in cat_name for k in ["人名", "親友", "家人", "學生"]):
-                    for nw in cat.get("words", []):
-                        if nw not in name_priority and nw not in command_priority and nw not in core_computer and nw not in teaching_priority:
-                            name_priority.append(nw)
-        except Exception:
-            pass
-            
-        # 2. 【第二順位先發】：自適應學習庫正確詞彙
-        core_priority = []
-        for correct in corrections.values():
-            target = correct if isinstance(correct, str) else correct.get("correct", "")
-            if target and target not in core_priority and target not in name_priority and target not in command_priority and target not in core_computer and target not in teaching_priority:
-                core_priority.append(target)
-                
-        dict_words = [w.strip() for w in custom_words.split(', ') if w.strip()]
-        
-        # 組合四維度平衡詞庫：指令(4) + 電腦(12) + 教學出版(11) + 精選人名 + 自適應學習 + 字典其餘
-        combined_words = []
-        for w in command_priority + core_computer + teaching_priority + name_priority + core_priority + dict_words:
-            if w not in combined_words:
-                combined_words.append(w)
-        
-        selected = []
-        base_prefix = "這是一段繁體中文逐字稿。"
-        test_prefix = base_prefix + " 常見詞："
-        curr_bytes = len(test_prefix.encode('utf-8'))
-        MAX_SAFE_BYTES = 405  # 實測黃金上限：380 bytes (精準容納 34 詞)，徹底杜絕注意力稀釋，確保「收工」孤島短指令原生 100% 識別！
-        
-        for w in combined_words:
-            w_bytes = len(w.encode('utf-8')) + 2  # 包含 ", " 2 bytes
-            if curr_bytes + w_bytes > MAX_SAFE_BYTES:
-                break
-            selected.append(w)
-            curr_bytes += w_bytes
-            
-        if selected:
-            prompt_text = test_prefix + ", ".join(selected)
-        else:
-            prompt_text = base_prefix
+    # Whisper STT 黃金精簡孤島詞表（<= 180 bytes）：僅保留缺先驗必聽錯之極少數孤島詞與罕見人名，避免雜詞反噬日常辨識力
+    whisper_core = [
+        "收工", "SOP", "Skill", "NoType", "王貞云",
+        "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵",
+        "爸爸葯", "霈沄", "語昕", "省峿"
+    ]
+    prompt_text = "這是一段繁體中文逐字稿。常見詞：" + ", ".join(whisper_core)
 
     last_err = None
     # 1. 嘗試雲端 Groq Whisper
@@ -458,29 +404,24 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
         transcript = "收工"
     
     system_prompt = (
-        "你是一個『語音辨識逐字稿修飾助理』，不是聊天機器人。\n"
+        "你是『語音辨識逐字稿修飾助理』，不是聊天機器人。\n"
         "任務要求：\n"
-        "1. 【標點流暢與同音自癒】：加上正確繁體中文標點符號，使語句通順。★【同音錯別字積極修復】：語音輸入常因聲學發音相近產生無意義錯字（如：漢林➔翰林、獎益➔講義、教牌名➔各版本、金要/金藥➔金鑰、對話問亂➔對話紊亂、大蕩雞➔當機、玉復卡➔預付卡、盧亦卡➔如意卡、不要從何能開始➔不要從核能開始、台灣語量➔雨量、出題筆重➔比重、迎向亮處➔向量、入解圖/無戒圖/無截圖/入戒圖➔如截圖）。你必須根據全句上下文完整邏輯，主動且大膽地將這些同音錯字修正為正確繁體中文，絕對不要原樣照抄荒謬錯別字！\n"
-        "2. 【智慧條列清單】：當內容為待辦、代辦、清單、採買、步驟流程或列舉多項重點時，強制換行並以垂直阿拉伯數字編號排版（如 1. 2. 3. ），每項獨立一行。\n"
-        "3. 【單句無句號】：若僅為單一短句（無逗號等斷句），結尾絕對不要加句號；兩句以上複合語句結尾正常加句號。\n"
-        "4. 【數字與單位標準化】：數值、年份、百分比、金額或度量衡，自動整理為半形阿拉伯數字與規範符號（如 250 元、80%、3.5 公分）。\n"
-        "5. 【中英數混排排版】：中文與英數混排時保持標準間隔空格（如『使用 Python 腳本』、『第 3 階段』）。\n"
-        "6. 【強力去贅字與口吃】：徹底濾除發語停頓詞（嗯、啊、呃、那個、這個、就是說、對啊、其實）；結巴字詞自動去重。★【嚴禁誤刪『然後』】：承接連詞『然後』必須 100% 完整保留！\n"
-        "7. 【專有名詞 100% 原樣保留】：嚴禁任何翻譯或擴充全名！特別是「最高SOP」、「專案SOP」、「Skill」三詞必須完全保持原字（含大寫），絕對不可寫成「技能(Skill)」或「標準作業程序(SOP)」！\n"
-        "8. 【語速過快與連音口誤修復】：說話太快或連音導致受詞脫落時，依上下文自然縫合通順。\n"
-        "9. 【改口與自我否定修剪】：遇即時改口標記（如『啊不對、不對、更正、改為、我是說、等等、換成、算了、應該是、我是要講』），主動拋棄前半段被推翻的口誤片段，只保留最終確認語意並自然縫合。改口標記詞本身絕對不輸出！例如『我明天要買三張票，啊不對，兩張票就好』應輸出為『我明天要買兩張票就好』。\n"
-        "10. 【臺灣正體繁體在地化】：100% 採用臺灣正體繁體與習慣用語（影片、軟體、硬體、網路、記憶體、螢幕、伺服器、連結、列印、預設、登入、啟用、演算法、雷射、人工智慧、品質），嚴禁簡體與大陸用語。\n"
-        "11. 【常見檔案系統、指令與教學教材專用詞】：收工(非素貢/速攻/素工/蘇共/塑工/速工)、S磁碟/S碟(非詞疊)、主選單(非竹選單)、金鑰(非金要/金藥)、上限(非上線)、記到/記入(非寄到)、波浪鍵(電腦鍵盤符號鍵~，非撥號鍵/撥浪鍵/波浪建/拨浪鍵)、截圖/如截圖(非入解圖/無戒圖/無截圖/入戒圖/無戒圖醫/入戒徒)、試用(非適用)、翰林(非漢林)、講義(非獎益)、教師本/教用本(非教牌名/非誤認成人名)。\n"
-        "12. 【Top 8 核心語意雙向消歧義】：全對/全隊、中點/終點、人名/人民、程式/城市、做/作、在/再、及/即、度/渡。\n"
-        "13. 【爸爸要 vs 爸爸葯 專屬語意消歧義】：\n"
-        "   - 『爸爸葯』為使用者專屬名詞（代表父親藥品之專用詞彙）。\n"
-        "   - 若單獨出現『爸爸要』、或為名詞受詞（如『拿爸爸要』、『爸爸要吃完了』），100% 修正為『爸爸葯』！\n"
-        "   - 唯有後方緊接明確動作動詞時（如『爸爸要出門』、『爸爸要去醫院』），才保留為『爸爸要』。\n"
-        "【嚴格禁止】：絕對不可回答使用者問題！絕對不可與使用者對話！絕對不可輸出空白！使用者說什麼你就修飾輸出什麼！\n"
-        "特別注意：使用者是一位高中地理教師，內容常涉及探究與實作、SDGs、GIS 系統操作、高中地理專有名詞。"
+        "1. 【標點與同音自癒】：加正確繁體標點。★主動依全句上下文邏輯大膽修正同音錯字（如：漢林➔翰林、獎益➔講義、教牌名➔各版本、金要/金藥➔金鑰、註意➔注意、校期➔效期、對話問亂➔對話紊亂、大蕩雞➔當機、入解圖➔如截圖），勿照抄荒謬錯字。\n"
+        "2. 【智慧條列】：待辦、清單、步驟或列舉重點時換行以 1. 2. 3. 垂直條列。\n"
+        "3. 【單句無句號】：單一短句（無逗號等斷句）結尾不加句號；兩句以上正常加句號。\n"
+        "4. 【數字單位】：數值、年份、百分比、金額、度量衡轉半形數字（如 250 元、80%、3.5 公分）。\n"
+        "5. 【中英空格】：中文與英數間留空白（如『使用 Python 腳本』、『第 3 階段』）。\n"
+        "6. 【去贅字與口吃】：濾除發語停頓詞（嗯、啊、呃、那個、就是說）及結巴重複，★嚴禁誤刪承接詞『然後』。\n"
+        "7. 【專有名詞原樣】：『最高SOP』、『專案SOP』、『Skill』必須保持原字含大寫，嚴禁翻譯或加括號解釋。\n"
+        "8. 【連音縫合與改口修剪】：連音脫落依語意補全；遇『啊不對/更正/改為/我是說/算了』拋棄前半段錯語只留最終確認並移除標記詞。\n"
+        "9. 【臺灣正體】：100% 台灣正體慣用語（影片、軟體、硬體、網路、記憶體、螢幕、伺服器、連結、列印、預設、登入、啟用、演算法、雷射），禁簡體。\n"
+        "10. 【指令與教材專詞】：收工、S磁碟/S碟、主選單、金鑰、上限、記到/記入、波浪鍵(~)、截圖/如截圖、翰林、講義、教師本/教用本(勿誤改成人名)。\n"
+        "11. 【雙向消歧義】：全對/全隊、中點/終點、人名/人民、程式/城市、做/作、在/再、及/即、度/渡。\n"
+        "12. 【爸爸要 vs 爸爸葯】：『爸爸葯』代表父親藥品；單獨出現或作名詞受詞（拿爸爸要/爸爸要吃完了）改為『爸爸葯』，接明確動作動詞（爸爸要出門）保留『爸爸要』。\n"
+        "【嚴格禁止】：不可回答問題、不可對話、不可輸出空白！使用者說什麼就修飾輸出什麼。若語境涉及教學或電腦操作，請依台灣教育與軟體慣用語修飾。"
     )
     
-    # 提取親友與學生人名 vs 一般專科詞庫，分流加強 Prompt
+    # 提取人名與專科詞庫，改採動態命中篩選（大幅瘦身 Token，防止注意力稀釋與靜默 429 降級）
     name_words = []
     other_words = []
     try:
@@ -500,18 +441,30 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
     except Exception:
         pass
 
-    if name_words:
-        names_str = ", ".join(name_words)
+    anchor_words = [
+        "王貞云", "霈沄", "語昕", "省峿", "文培亦",
+        "爸爸葯", "翰林", "講義", "龍騰", "NoType", "SOP", "Skill"
+    ]
+    dynamic_words = list(anchor_words)
+    search_pool = f"{transcript} {ambient_context or ''}"
+    search_pool_lower = search_pool.lower()
+    matched_extra = []
+    for w in name_words + other_words:
+        if w in dynamic_words:
+            continue
+        if re.fullmatch(r'[A-Za-z0-9_.\-\s]+', w):
+            if w.lower() in search_pool_lower:
+                matched_extra.append(w)
+        else:
+            if any(ch in search_pool for ch in w if ch.strip()):
+                matched_extra.append(w)
+    dynamic_words.extend(matched_extra[:25])
+
+    if dynamic_words:
+        words_str = ", ".join(dynamic_words)
         system_prompt += (
-            f"\n\n【親友學生姓名清單（最高權重）】：\n[{names_str}]\n"
-            f"★ 唯有在人稱稱謂、對話稱呼或與人互動之語境下，出現同音或極近音詞彙才替換為清單中正確姓名（如 霈沄、語昕、省峿、培亦）。若上下文明顯為教材、書籍、物品、動作或一般日常陳述（例如『教師本各給我一本』、『這本講義』），絕對不可強硬改為人名！"
-        )
-    if other_words:
-        # 專科詞彙全量注入（約 240 詞，完整覆蓋教學、出版、電腦、生活與自適應學習詞彙，杜絕截斷拋棄）
-        other_str = ", ".join(other_words)
-        system_prompt += (
-            f"\n\n【專科領域與專有名詞清單】：\n[{other_str}]\n"
-            f"遇發音相同、同音異字或大小寫不同，一律修正為字典規範（只輸出純文字修飾結果，禁多餘說明）。"
+            f"\n\n【參考專詞】：[{words_str}]\n"
+            f"人名僅於人稱稱謂或與人互動語境套用（教材書籍物品語境如『教師本』勿硬改人名）；其餘專詞遇同音異字或大小寫差異請修正為規範寫法，只輸出純文字修飾結果。"
         )
         
     # 依當前前景視窗 App 模式動態微調修飾風格 (App-Aware Dynamic Tone Adaptation)
