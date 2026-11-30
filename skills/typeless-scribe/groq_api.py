@@ -11,7 +11,9 @@ from config_manager import (
     rotate_gemini_key,
     get_next_gemini_key,
     get_gemini_api_key,
-    get_dedicated_gemini_audio_key
+    get_dedicated_gemini_audio_key,
+    get_all_dedicated_gemini_audio_keys,
+    get_next_dedicated_gemini_audio_key
 )
 
 # 短期口述記憶滑動視窗（保留近 3 分鐘內、同一前景 App 最近 3 句，消除單詞孤島失憶）
@@ -77,7 +79,7 @@ def get_dictionary_words() -> str:
 
 def transcribe_short_audio_gemini(file_path: str, recent_context: str = "", timeout_sec: float = 3.0) -> str:
     """極短孤島語音（<= 3.2 秒）專屬 Gemini 3.5 Flash-Lite 原生音訊快軌（客戶端硬超時 3.0s，失敗秒退 Groq Whisper）"""
-    gemini_key = get_dedicated_gemini_audio_key()
+    gemini_key = get_next_dedicated_gemini_audio_key()
     if not gemini_key:
         return ""
 

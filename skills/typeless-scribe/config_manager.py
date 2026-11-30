@@ -233,8 +233,27 @@ def set_window_geometry(win_name: str, geometry_str: str):
     save_config(config, sync_backup=False)
 
 
-def get_dedicated_gemini_audio_key() -> str:
-    """取得 NoType 極短孤島語音專用的獨立 Gemini API Key（與翻譯池物理隔離）"""
+_dedicated_gemini_idx = 0
+
+def get_all_dedicated_gemini_audio_keys() -> list:
+    """取得 NoType 極短孤島語音專用的獨立 Gemini API Key 清單（與翻譯池物理隔離）"""
     config = load_config()
-    return str(config.get("DEDICATED_GEMINI_AUDIO_KEY", "")).strip()
+    raw = config.get("DEDICATED_GEMINI_AUDIO_KEY", "")
+    return parse_keys_list(raw)
+
+def get_next_dedicated_gemini_audio_key() -> str:
+    """SOP-046: 每次短詞語音直聽交替推進專屬池中下一支 Gemini Key (Round-Robin 負載平衡)"""
+    global _dedicated_gemini_idx
+    keys = get_all_dedicated_gemini_audio_keys()
+    if not keys:
+        return ""
+    if _dedicated_gemini_idx >= len(keys):
+        _dedicated_gemini_idx = 0
+    key = keys[_dedicated_gemini_idx]
+    _dedicated_gemini_idx = (_dedicated_gemini_idx + 1) % len(keys)
+    return key
+
+def get_dedicated_gemini_audio_key() -> str:
+    """相容介面：回傳下一支專屬 Gemini 短詞音訊 Key"""
+    return get_next_dedicated_gemini_audio_key()
 
