@@ -8,7 +8,7 @@ import pyautogui
 pyautogui.FAILSAFE = False
 from ui_manager import ui
 from audio_logic import AudioRecorder
-from groq_api import transcribe_audio, generate_notes, safe_print
+from groq_api import transcribe_audio, generate_notes, safe_print, record_recent_utterance, get_recent_context
 from history_manager import HistoryRecord, add_record
 from power_monitor import PowerMonitor
 
@@ -286,9 +286,13 @@ class KeyboardManager:
         t_stt = 0.0
         t_llm = 0.0
         try:
+            app_name = app_context.get('name', '') if app_context else ''
+            recent_context = get_recent_context(app_name=app_name)
+            if recent_context:
+                safe_print(f"[Memory] 帶入短期記憶 ({app_name}): {recent_context}")
             safe_print("\n[STT] Starting transcription...")
             start = time.time()
-            transcript, is_offline = transcribe_audio(file_path, return_meta=True)
+            transcript, is_offline = transcribe_audio(file_path, return_meta=True, recent_context=recent_context, duration_sec=duration_sec)
             t_stt = time.time() - start
             safe_print(f"[STT] Done ({t_stt:.1f}s, offline={is_offline}): {transcript}")
 
@@ -322,7 +326,7 @@ class KeyboardManager:
                     ui.toast(msg, is_error=False, duration=3500)
                     
                 try:
-                    refined_text = generate_notes(transcript, on_model_switch=notify_switch, app_mode=app_mode, ambient_context=ambient_context)
+                    refined_text = generate_notes(transcript, on_model_switch=notify_switch, app_mode=app_mode, ambient_context=ambient_context, recent_context=recent_context)
                 except Exception as llm_err:
                     safe_print(f"[LLM Fallback] ⚠️ LLM 服務異常 ({llm_err})，自動降級使用原始逐字稿並套用糾錯字典！")
                     from learning_manager import apply_corrections
@@ -345,6 +349,7 @@ class KeyboardManager:
             record.status = "success"
             record.refined_text = refined_text
             add_record(record)
+            record_recent_utterance(refined_text, app_name=app_name)
             
             # 確保焦點鎖定在原本說話的視窗 (若本來就在前景，不重置以保護 Electron/Webview 內部游標)
             if target_hwnd:

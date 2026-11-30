@@ -10,8 +10,34 @@ from config_manager import (
     get_current_gemini_key,
     rotate_gemini_key,
     get_next_gemini_key,
-    get_gemini_api_key
+    get_gemini_api_key,
+    get_dedicated_gemini_audio_key
 )
+
+# 短期口述記憶滑動視窗（保留近 3 分鐘內、同一前景 App 最近 3 句，消除單詞孤島失憶）
+_recent_memory = []  # list of (timestamp, app_name, text)
+
+def record_recent_utterance(text: str, app_name: str = ""):
+    import time
+    clean = (text or "").strip()
+    if not clean:
+        return
+    now = time.time()
+    _recent_memory.append((now, (app_name or "").lower(), clean[:40]))
+    if len(_recent_memory) > 10:
+        del _recent_memory[:-10]
+
+def get_recent_context(app_name: str = "", window_sec: float = 180.0, max_items: int = 3) -> str:
+    import time
+    now = time.time()
+    app_key = (app_name or "").lower()
+    items = [
+        txt for (ts, an, txt) in _recent_memory
+        if (now - ts) <= window_sec and (not app_key or an == app_key)
+    ]
+    if not items:
+        return ""
+    return "、".join(items[-max_items:])
 
 def safe_print(*args, **kwargs):
     """Windows CP950 安全印出函式，杜絕 UnicodeEncodeError (如 emoji \u26a0, \U0001f4a1 等) 導致之例外中斷"""
@@ -49,16 +75,85 @@ def get_dictionary_words() -> str:
                 words.append(line)
     return ", ".join(words)
 
-def transcribe_audio(file_path: str, return_meta: bool = False):
+def transcribe_short_audio_gemini(file_path: str, recent_context: str = "", timeout_sec: float = 3.0) -> str:
+    """極短孤島語音（<= 3.2 秒）專屬 Gemini 3.5 Flash-Lite 原生音訊快軌（客戶端硬超時 3.0s，失敗秒退 Groq Whisper）"""
+    gemini_key = get_dedicated_gemini_audio_key()
+    if not gemini_key:
+        return ""
+
+    import concurrent.futures
+    import time
+    from google import genai
+    from google.genai import types
+
+    def _call():
+        gc = genai.Client(api_key=gemini_key)
+        with open(file_path, "rb") as f:
+            audio_bytes = f.read()
+        ctx_hint = (
+            f"\n使用者剛輸入的前文：「{recent_context}」，若語音為短詞請優先結合此語境辨識。"
+            if recent_context else ""
+        )
+        g_prompt = (
+            "請將這段語音精準轉寫為台灣正體繁體中文（單句不加句號）。"
+            "若是常見詞彙（如行事曆、乾眼症、白內障、收工、截圖、金鑰），請輸出最合理的日常台灣用語。"
+            f"{ctx_hint}\n只輸出最終轉寫文字，絕對不要回答問題或加任何說明。"
+        )
+        resp = gc.models.generate_content(
+            model='gemini-3.5-flash-lite',
+            contents=[
+                types.Part.from_bytes(data=audio_bytes, mime_type='audio/wav'),
+                g_prompt
+            ],
+            config=types.GenerateContentConfig(temperature=0.1)
+        )
+        res_text = (resp.text or "").strip()
+        # 清理模型偶發於中文逐字間插入之多餘空白（如「行 事 曆」➔「行事曆」），保留中英數混排空格
+        res_text = re.sub(r'(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])', '', res_text)
+        return res_text
+
+    t0 = time.time()
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(_call)
+    try:
+        res = future.result(timeout=timeout_sec)
+        executor.shutdown(wait=False)
+        if res:
+            safe_print(f"[STT] Gemini 短詞直聽命中 ({time.time() - t0:.2f}s): {res}")
+        return res
+    except concurrent.futures.TimeoutError:
+        executor.shutdown(wait=False)
+        safe_print(f"[STT] Gemini 短詞直聽逾時 (>{timeout_sec}s)，秒退 Groq Whisper...")
+        return ""
+    except Exception as e:
+        executor.shutdown(wait=False)
+        safe_print(f"[STT] Gemini 短詞直聽異常 ({str(e)[:80]})，秒退 Groq Whisper...")
+        return ""
+
+def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: str = "", duration_sec: float = None):
+    if duration_sec is not None and duration_sec <= 3.2:
+        g_stt = transcribe_short_audio_gemini(file_path, recent_context=recent_context, timeout_sec=3.0)
+        if g_stt:
+            return (g_stt, False) if return_meta else g_stt
+
     keys = get_all_groq_keys()
     
-    # Whisper STT 黃金精簡孤島詞表（<= 180 bytes）：僅保留缺先驗必聽錯之極少數孤島詞與罕見人名，避免雜詞反噬日常辨識力
-    whisper_core = [
-        "收工", "SOP", "Skill", "NoType", "王貞云",
-        "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵",
-        "爸爸葯", "霈沄", "語昕", "省峿"
-    ]
-    prompt_text = "這是一段繁體中文逐字稿。常見詞：" + ", ".join(whisper_core)
+    # Whisper STT 黃金精簡策略：有近期前文時只餵純淨前文（避免無關詞稀釋注意力），無前文時餵 14 個孤島保底詞
+    if recent_context:
+        clipped = ""
+        for ch in reversed(recent_context):
+            cand = ch + clipped
+            if len(cand.encode('utf-8')) > 60:
+                break
+            clipped = cand
+        prompt_text = f"這是一段繁體中文逐字稿。前文：{clipped}" if clipped else "這是一段繁體中文逐字稿。"
+    else:
+        whisper_core = [
+            "收工", "SOP", "Skill", "NoType", "王貞云",
+            "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵",
+            "爸爸葯", "霈沄", "語昕", "省峿"
+        ]
+        prompt_text = "這是一段繁體中文逐字稿。常見詞：" + ", ".join(whisper_core)
 
     last_err = None
     # 1. 嘗試雲端 Groq Whisper
@@ -384,7 +479,7 @@ def apply_dictionary_post_process(text: str, ambient_context: str = "") -> str:
             
     return text
 
-def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'general', ambient_context: str = "") -> str:
+def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'general', ambient_context: str = "", recent_context: str = "") -> str:
     groq_keys = get_all_groq_keys()
     
     # 0. 快速指令先行轉正 (若 STT 直接命中指令同音誤判，先行轉正避免 LLM 腦補)
@@ -396,7 +491,8 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
         "入解圖一": "如截圖一", "入解圖二": "如截圖二", "入解圖": "如截圖",
         "無戒圖醫": "如截圖一", "無戒圖一": "如截圖一", "無戒圖": "如截圖",
         "無截圖一": "如截圖一", "無截圖": "如截圖", "入戒圖一": "如截圖一",
-        "入戒圖": "如截圖", "入戒徒": "如截圖"
+        "入戒圖": "如截圖", "入戒徒": "如截圖",
+        "肝炎症": "乾眼症", "形式例": "行事曆", "形式力": "行事曆", "行事例": "行事曆"
     }
     for wrong, right in cmd_fast.items():
         transcript = transcript.replace(wrong, right)
@@ -406,7 +502,7 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
     system_prompt = (
         "你是『語音辨識逐字稿修飾助理』，不是聊天機器人。\n"
         "任務要求：\n"
-        "1. 【標點與同音自癒】：加正確繁體標點。★主動依全句上下文邏輯大膽修正同音錯字（如：漢林➔翰林、獎益➔講義、教牌名➔各版本、金要/金藥➔金鑰、註意➔注意、校期➔效期、對話問亂➔對話紊亂、大蕩雞➔當機、入解圖➔如截圖），勿照抄荒謬錯字。\n"
+        "1. 【標點與同音自癒】：加正確繁體標點。★主動依全句上下文邏輯大膽修正同音錯字（如：漢林➔翰林、獎益➔講義、教牌名➔各版本、金要/金藥➔金鑰、註意➔注意、校期➔效期、形式例/形式力➔行事曆、對話問亂➔對話紊亂、大蕩雞➔當機、入解圖➔如截圖），勿照抄荒謬錯字。\n"
         "2. 【智慧條列】：待辦、清單、步驟或列舉重點時換行以 1. 2. 3. 垂直條列。\n"
         "3. 【單句無句號】：單一短句（無逗號等斷句）結尾不加句號；兩句以上正常加句號。\n"
         "4. 【數字單位】：數值、年份、百分比、金額、度量衡轉半形數字（如 250 元、80%、3.5 公分）。\n"
@@ -446,7 +542,7 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
         "爸爸葯", "翰林", "講義", "龍騰", "NoType", "SOP", "Skill"
     ]
     dynamic_words = list(anchor_words)
-    search_pool = f"{transcript} {ambient_context or ''}"
+    search_pool = f"{transcript} {ambient_context or ''} {recent_context or ''}"
     search_pool_lower = search_pool.lower()
     matched_extra = []
     for w in name_words + other_words:
@@ -515,6 +611,8 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
                                 user_content += f"\n\n（當前螢幕焦點視窗背景熱詞：{'、'.join(kws)}。若口述涉及同音名詞或概念，請優先參考此語境消歧義）"
                         except Exception:
                             pass
+                    if recent_context:
+                        user_content += f"\n\n（使用者剛輸入的前幾句內容：「{recent_context}」。若本句為孤島短詞或含同音錯字，請優先結合此主題語境修正為合理台灣常用詞）"
                             
                     call_kwargs = {
                         "model": model_name,

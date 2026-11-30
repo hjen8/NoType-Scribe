@@ -233,3 +233,8 @@ def set_window_geometry(win_name: str, geometry_str: str):
     save_config(config, sync_backup=False)
 
 
+def get_dedicated_gemini_audio_key() -> str:
+    """取得 NoType 極短孤島語音專用的獨立 Gemini API Key（與翻譯池物理隔離）"""
+    config = load_config()
+    return str(config.get("DEDICATED_GEMINI_AUDIO_KEY", "")).strip()
+
