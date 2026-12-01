@@ -20,9 +20,14 @@ from config_manager import (
 _recent_memory = []  # list of (timestamp, app_name, text)
 
 def record_recent_utterance(text: str, app_name: str = ""):
+    import re
     import time
     clean = (text or "").strip()
     if not clean:
+        return
+    # 短期記憶防洗腦門檻：僅收錄去標點空白後 >= 6 字之完整語句，絕不將 2~5 字孤島短詞寫入記憶造成錯誤回音室
+    core_len = len(re.sub(r'[\s，。！？、；：,.!?;:]+', '', clean))
+    if core_len < 6:
         return
     now = time.time()
     _recent_memory.append((now, (app_name or "").lower(), clean[:40]))
@@ -133,11 +138,6 @@ def transcribe_short_audio_gemini(file_path: str, recent_context: str = "", time
         return ""
 
 def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: str = "", duration_sec: float = None):
-    if duration_sec is not None and duration_sec <= 3.2:
-        g_stt = transcribe_short_audio_gemini(file_path, recent_context=recent_context, timeout_sec=3.0)
-        if g_stt:
-            return (g_stt, False) if return_meta else g_stt
-
     keys = get_all_groq_keys()
     
     # Whisper STT 黃金精簡策略：有近期前文時只餵純淨前文（避免無關詞稀釋注意力），無前文時餵 14 個孤島保底詞
@@ -494,7 +494,8 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
         "無戒圖醫": "如截圖一", "無戒圖一": "如截圖一", "無戒圖": "如截圖",
         "無截圖一": "如截圖一", "無截圖": "如截圖", "入戒圖一": "如截圖一",
         "入戒圖": "如截圖", "入戒徒": "如截圖",
-        "肝炎症": "乾眼症", "形式例": "行事曆", "形式力": "行事曆", "行事例": "行事曆"
+        "肝炎症": "乾眼症", "形式例": "行事曆", "形式力": "行事曆", "行事例": "行事曆",
+        "戴眼酒": "待研究", "戴飲酒": "待研究", "待營救": "待研究", "待燕舊": "待研究"
     }
     for wrong, right in cmd_fast.items():
         transcript = transcript.replace(wrong, right)
