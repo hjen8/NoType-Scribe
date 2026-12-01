@@ -287,7 +287,8 @@ class KeyboardManager:
         t_llm = 0.0
         try:
             app_name = app_context.get('name', '') if app_context else ''
-            recent_context = get_recent_context(app_name=app_name)
+            win_title = app_context.get('title', '') if app_context else ''
+            recent_context = get_recent_context(app_name=app_name, window_title=win_title)
             if recent_context:
                 safe_print(f"[Memory] 帶入短期記憶 ({app_name}): {recent_context}")
             safe_print("\n[STT] Starting transcription...")
@@ -349,7 +350,7 @@ class KeyboardManager:
             record.status = "success"
             record.refined_text = refined_text
             add_record(record)
-            record_recent_utterance(refined_text, app_name=app_name)
+            record_recent_utterance(refined_text, app_name=app_name, window_title=win_title)
             
             # 確保焦點鎖定在原本說話的視窗 (若本來就在前景，不重置以保護 Electron/Webview 內部游標)
             if target_hwnd:

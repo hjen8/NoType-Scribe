@@ -16,10 +16,14 @@ from config_manager import (
     get_next_dedicated_gemini_audio_key
 )
 
-# 短期口述記憶滑動視窗（保留近 3 分鐘內、同一前景 App 最近 3 句，消除單詞孤島失憶）
-_recent_memory = []  # list of (timestamp, app_name, text)
+# 短期口述記憶滑動視窗（保留近 3 分鐘內、同一前景 App 與同一視窗標題最近 3 句，換分頁/主題自動重置防串戲）
+_recent_memory = []  # list of (timestamp, app_name, window_title, text)
 
-def record_recent_utterance(text: str, app_name: str = ""):
+def clear_recent_memory():
+    _recent_memory.clear()
+    safe_print("[Memory] 已手動清空短期口述記憶")
+
+def record_recent_utterance(text: str, app_name: str = "", window_title: str = ""):
     import re
     import time
     clean = (text or "").strip()
@@ -30,17 +34,37 @@ def record_recent_utterance(text: str, app_name: str = ""):
     if core_len < 6:
         return
     now = time.time()
-    _recent_memory.append((now, (app_name or "").lower(), clean[:40]))
+    app_key = (app_name or "").lower()
+    title_key = (window_title or "").strip().lower()
+    # 若同 App 切換了視窗/分頁標題，自動清除該 App 舊標題記憶防跨主題污染
+    if app_key and title_key:
+        _recent_memory[:] = [
+            item for item in _recent_memory
+            if not (item[1] == app_key and item[2] and item[2] != title_key)
+        ]
+    _recent_memory.append((now, app_key, title_key, clean[:40]))
     if len(_recent_memory) > 10:
         del _recent_memory[:-10]
 
-def get_recent_context(app_name: str = "", window_sec: float = 180.0, max_items: int = 3) -> str:
+def get_recent_context(app_name: str = "", window_sec: float = 180.0, max_items: int = 3, window_title: str = "") -> str:
     import time
     now = time.time()
     app_key = (app_name or "").lower()
+    title_key = (window_title or "").strip().lower()
+    if app_key and title_key:
+        has_stale_title = any(
+            item[1] == app_key and item[2] and item[2] != title_key
+            for item in _recent_memory
+        )
+        if has_stale_title:
+            _recent_memory[:] = [item for item in _recent_memory if item[1] != app_key]
+            safe_print(f"[Memory] 偵測到切換分頁/視窗標題 ({app_key})，已自動重置短期記憶")
+            return ""
     items = [
-        txt for (ts, an, txt) in _recent_memory
-        if (now - ts) <= window_sec and (not app_key or an == app_key)
+        txt for (ts, an, wt, txt) in _recent_memory
+        if (now - ts) <= window_sec
+        and (not app_key or an == app_key)
+        and (not title_key or not wt or wt == title_key)
     ]
     if not items:
         return ""
@@ -140,7 +164,8 @@ def transcribe_short_audio_gemini(file_path: str, recent_context: str = "", time
 def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: str = "", duration_sec: float = None):
     keys = get_all_groq_keys()
     
-    # Whisper STT 黃金精簡策略：有近期前文時只餵純淨前文（避免無關詞稀釋注意力），無前文時餵 14 個孤島保底詞
+    # Whisper STT 自然語域 Prompt 策略：以自然繁中領域句穩定語域，有前文時只餵純淨前文防稀釋，無前文時附 14 個孤島保底詞
+    base_whisper_prefix = "以下是繁體中文的日常生活、工作記錄、教學筆記與科技對話。"
     if recent_context:
         clipped = ""
         for ch in reversed(recent_context):
@@ -148,14 +173,14 @@ def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: 
             if len(cand.encode('utf-8')) > 60:
                 break
             clipped = cand
-        prompt_text = f"這是一段繁體中文逐字稿。前文：{clipped}" if clipped else "這是一段繁體中文逐字稿。"
+        prompt_text = f"{base_whisper_prefix}前文：{clipped}" if clipped else base_whisper_prefix
     else:
         whisper_core = [
             "收工", "SOP", "Skill", "NoType", "王貞云",
             "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵",
             "爸爸葯", "霈沄", "語昕", "省峿"
         ]
-        prompt_text = "這是一段繁體中文逐字稿。常見詞：" + ", ".join(whisper_core)
+        prompt_text = f"{base_whisper_prefix}常見詞：" + ", ".join(whisper_core)
 
     last_err = None
     # 1. 嘗試雲端 Groq Whisper
@@ -506,7 +531,7 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
         "你是『語音辨識逐字稿修飾助理』，不是聊天機器人。\n"
         "任務要求：\n"
         "1. 【標點與同音自癒】：加正確繁體標點。★主動依全句上下文邏輯大膽修正同音錯字（如：漢林➔翰林、獎益➔講義、教牌名➔各版本、金要/金藥➔金鑰、註意➔注意、校期➔效期、形式例/形式力➔行事曆、對話問亂➔對話紊亂、大蕩雞➔當機、入解圖➔如截圖），勿照抄荒謬錯字。\n"
-        "2. 【智慧條列】：待辦、清單、步驟或列舉重點時換行以 1. 2. 3. 垂直條列。\n"
+        "2. 【長文智慧分段與條列】：短句保持單行自然流暢；長篇語音含多項重點、待辦、清單或步驟時，主動進行邏輯分段並以 1. 2. 3. 垂直條列整理。\n"
         "3. 【單句無句號】：單一短句（無逗號等斷句）結尾不加句號；兩句以上正常加句號。\n"
         "4. 【數字單位】：數值、年份、百分比、金額、度量衡轉半形數字（如 250 元、80%、3.5 公分）。\n"
         "5. 【中英空格】：中文與英數間留空白（如『使用 Python 腳本』、『第 3 階段』）。\n"

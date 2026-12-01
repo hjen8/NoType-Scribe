@@ -118,6 +118,14 @@ def on_restart(icon, item):
     time.sleep(0.1)
     os._exit(0)
 
+def on_clear_memory(icon, item):
+    try:
+        from groq_api import clear_recent_memory
+        clear_recent_memory()
+        ui.toast("🧹 已清空短期口述記憶", is_error=False, duration=2000)
+    except Exception as e:
+        print(f"[Tray] 清空短期記憶失敗: {e}")
+
 def on_quit(icon, item):
     icon.stop()
     ui.msg_queue.put('quit')
@@ -142,6 +150,7 @@ def run_tray():
             ),
             pystray.MenuItem('API 設定 (API Keys)', on_open_settings),
             pystray.MenuItem('📖 操作說明與快捷鍵 (README)', on_open_help),
+            pystray.MenuItem('🧹 清空短期記憶 (Clear Memory)', on_clear_memory),
             pystray.MenuItem('⚡ 重新掛載鍵盤鉤子 (Re-hook)', on_rehook),
             pystray.MenuItem('🔄 重新啟動 (Restart)', on_restart),
             pystray.MenuItem('離開 (Quit)', on_quit)
