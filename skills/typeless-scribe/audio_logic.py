@@ -11,6 +11,25 @@ MIN_RECORD_SECONDS = 0.8
 SILENCE_THRESHOLD = 0.0005
 
 
+def apply_soft_agc(
+    audio_data: np.ndarray,
+    rms: float,
+    target_rms: float = 0.045,
+    max_gain: float = 6.0,
+    peak_limit: float = 0.85,
+):
+    """安全自動音量正規化 (Soft AGC)：將深夜輕聲錄音拉升至 Whisper 黃金清晰區間並防破音。"""
+    if not (0.002 <= rms < 0.035) or audio_data.size == 0:
+        return audio_data, rms, 1.0
+    peak = float(np.max(np.abs(audio_data)))
+    gain = min(target_rms / rms, max_gain, peak_limit / max(peak, 1e-6))
+    if gain <= 1.05:
+        return audio_data, rms, 1.0
+    boosted = np.clip(audio_data * gain, -0.95, 0.95).astype(audio_data.dtype, copy=False)
+    new_rms = float(np.sqrt(np.mean(boosted ** 2)))
+    return boosted, new_rms, gain
+
+
 class AudioRecorder:
     def __init__(self, samplerate=16000, channels=1):
         self.samplerate = samplerate
@@ -135,6 +154,9 @@ class AudioRecorder:
             print(f"[Audio] Volume too low (RMS={rms:.4f}), ignored.")
             self._check_and_run_pending_reset()
             return None, 0, f"silence_{rms:.4f}"
+
+        # Soft AGC 安全音量正規化：拉升輕聲語音至清晰區間
+        audio_data, final_rms, agc_gain = apply_soft_agc(audio_data, rms)
         
         # 儲存到音檔快取目錄 (帶時間戳)
         output_path = generate_audio_filename()
@@ -153,6 +175,9 @@ class AudioRecorder:
                 self._check_and_run_pending_reset()
                 return None, 0, "write_failed"
 
-        print(f"[Audio] Recorded {duration:.1f}s (RMS={rms:.4f}) -> {output_path}")
+        if agc_gain > 1.05:
+            print(f"[Audio] Recorded {duration:.1f}s (RMS={rms:.4f} -> AGC {final_rms:.4f}, x{agc_gain:.1f}) -> {output_path}")
+        else:
+            print(f"[Audio] Recorded {duration:.1f}s (RMS={rms:.4f}) -> {output_path}")
         self._check_and_run_pending_reset()
         return output_path, round(duration, 1), "ok"
