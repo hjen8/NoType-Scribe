@@ -324,7 +324,7 @@ def generate_notes_gemini(transcript: str, system_prompt: str, api_key: str = No
             contents=user_content,
             config=types.GenerateContentConfig(
                 system_instruction=system_prompt,
-                temperature=0.2
+                temperature=0.1
             )
         )
         return response.text.strip()
@@ -335,7 +335,7 @@ def generate_notes_gemini(transcript: str, system_prompt: str, api_key: str = No
             contents=user_content,
             config=types.GenerateContentConfig(
                 system_instruction=system_prompt,
-                temperature=0.2
+                temperature=0.1
             )
         )
         return response.text.strip()
@@ -648,7 +648,7 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_content}
                         ],
-                        "temperature": 0.2,
+                        "temperature": 0.1,
                     }
                     # Qwen 為非推理模型只需 350 tokens；GPT-OSS 為推理模型，必須搭配 reasoning_effort='low' 將內部思考壓縮至 ~35 tokens，並配置 max_tokens=500 確保完整輸出且守護 8k TPM
                     if "gpt-oss" in model_name.lower():
