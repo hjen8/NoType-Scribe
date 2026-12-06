@@ -4,8 +4,89 @@ import os
 # 使用絕對路徑，確保開機啟動時即使工作目錄錯誤，也能找到 config.json
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
+API_LEASE_FILE = r"E:\AI_Work\TOOLs\api_lease.json"
 
 _current_key_idx = 0
+_lease_cache = {"mtime": None, "data": None}
+
+
+def _load_api_lease() -> dict:
+    """輕量級讀取全機 API 租約檔 (以 mtime 快取，無變更時零磁碟 I/O 負擔)"""
+    try:
+        if not os.path.exists(API_LEASE_FILE):
+            return {}
+        mtime = os.path.getmtime(API_LEASE_FILE)
+        if _lease_cache["mtime"] == mtime and _lease_cache["data"] is not None:
+            return _lease_cache["data"]
+        with open(API_LEASE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            _lease_cache["mtime"] = mtime
+            _lease_cache["data"] = data
+            return data
+    except Exception:
+        if isinstance(_lease_cache.get("data"), dict):
+            return _lease_cache["data"]
+    return {}
+
+
+def _extract_patterns(entry: dict) -> list:
+    patterns = []
+    if not isinstance(entry, dict):
+        return patterns
+    for single_field in ("key", "key_prefix"):
+        val = entry.get(single_field)
+        if isinstance(val, str) and val.strip():
+            patterns.append(val.strip())
+    for list_field in ("keys", "key_prefixes"):
+        vals = entry.get(list_field)
+        if isinstance(vals, list):
+            for v in vals:
+                if isinstance(v, str) and v.strip():
+                    patterns.append(v.strip())
+    return patterns
+
+
+def _matches_any(key: str, patterns: list) -> bool:
+    for p in patterns:
+        if key == p or key.startswith(p):
+            return True
+    return False
+
+
+def _filter_keys_by_lease(keys: list, provider: str) -> list:
+    """SOP-046 程式化自動禮讓：避開其他專案標記為 busy 的金鑰，同時永久保護保底專線且絕不清空"""
+    if not keys:
+        return []
+    lease = _load_api_lease()
+    if not lease:
+        return keys
+
+    protected_patterns = []
+    raw_protected = lease.get("protected_keys", {}).get(provider, [])
+    if isinstance(raw_protected, list):
+        protected_patterns.extend([p.strip() for p in raw_protected if isinstance(p, str) and p.strip()])
+
+    busy_patterns = []
+    provider_leases = lease.get("leases", {}).get(provider, {})
+    if isinstance(provider_leases, dict):
+        for entry in provider_leases.values():
+            if not isinstance(entry, dict):
+                continue
+            status = str(entry.get("status", "")).strip().lower()
+            if status == "protected":
+                protected_patterns.extend(_extract_patterns(entry))
+            elif status == "busy":
+                busy_patterns.extend(_extract_patterns(entry))
+
+    if not busy_patterns:
+        return keys
+
+    filtered = [
+        k for k in keys
+        if _matches_any(k, protected_patterns) or not _matches_any(k, busy_patterns)
+    ]
+    return filtered if filtered else keys
 
 def load_config():
     if os.path.exists(CONFIG_FILE):
@@ -39,18 +120,18 @@ def parse_keys_list(raw_keys) -> list:
         text = text.replace(d, ' ')
     return [k.strip() for k in text.split() if k.strip()]
 
-def get_all_groq_keys() -> list:
+def get_all_groq_keys(respect_lease: bool = True) -> list:
     config = load_config()
     raw = config.get("GROQ_API_KEY", "")
     keys = parse_keys_list(raw)
     if keys:
-        return keys
+        return _filter_keys_by_lease(keys, "groq") if respect_lease else keys
     env_key = os.environ.get("GROQ_API_KEY", "")
     if env_key:
         keys = parse_keys_list(env_key)
         if keys:
             set_api_key(env_key)
-            return keys
+            return _filter_keys_by_lease(keys, "groq") if respect_lease else keys
     return []
 
 def get_current_groq_key() -> str:
@@ -78,13 +159,16 @@ def get_next_groq_key() -> str:
     if not keys:
         return ""
     if len(keys) == 1:
+        _current_key_idx = 0
         return keys[0]
+    if _current_key_idx >= len(keys):
+        _current_key_idx = 0
     key = keys[_current_key_idx]
     _current_key_idx = (_current_key_idx + 1) % len(keys)
     return key
 
 def get_api_key() -> str:
-    keys = get_all_groq_keys()
+    keys = get_all_groq_keys(respect_lease=False)
     if keys:
         return ", ".join(keys)
     return ""
@@ -96,17 +180,17 @@ def set_api_key(api_key):
 
 _current_gemini_key_idx = 0
 
-def get_all_gemini_keys() -> list:
+def get_all_gemini_keys(respect_lease: bool = True) -> list:
     config = load_config()
     raw = config.get("GEMINI_API_KEY", "")
     keys = parse_keys_list(raw)
     if keys:
-        return keys
+        return _filter_keys_by_lease(keys, "gemini") if respect_lease else keys
     env_key = os.environ.get("GEMINI_API_KEY", "")
     if env_key:
         keys = parse_keys_list(env_key)
         if keys:
-            return keys
+            return _filter_keys_by_lease(keys, "gemini") if respect_lease else keys
     return []
 
 def get_current_gemini_key() -> str:
@@ -134,7 +218,10 @@ def get_next_gemini_key() -> str:
     if not keys:
         return ""
     if len(keys) == 1:
+        _current_gemini_key_idx = 0
         return keys[0]
+    if _current_gemini_key_idx >= len(keys):
+        _current_gemini_key_idx = 0
     key = keys[_current_gemini_key_idx]
     _current_gemini_key_idx = (_current_gemini_key_idx + 1) % len(keys)
     return key
@@ -143,7 +230,7 @@ def get_gemini_api_key() -> str:
     return get_current_gemini_key()
 
 def get_gemini_api_key_display() -> str:
-    keys = get_all_gemini_keys()
+    keys = get_all_gemini_keys(respect_lease=False)
     if keys:
         return ", ".join(keys)
     return ""
