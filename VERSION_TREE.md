@@ -1,9 +1,9 @@
 # 🌲 NoType 歷史版本樹 (Project Version Tree)
 
 > **核心定位**：本文件與專案說明書 (`README.md` / `ANTIGRAVITY.md`) 具同等級核心地位。  
-> 📌 **當前身處分支**：`main` (HEAD -> `2530fce`)  
+> 📌 **當前身處分支**：`main` (HEAD -> `679f261`)  
 > 🚦 **工作區狀態**：✅ 工作目錄整潔 (Clean)  
-> 🕒 **最後更新時間**：`2026-12-06 14:24:58`
+> 🕒 **最後更新時間**：`2026-12-06 14:38:18`
 
 ---
 
@@ -18,19 +18,18 @@ flowchart TD
     classDef mergeNode fill:#e3f2fd,stroke:#1565c0,stroke-width:2px,color:#0d47a1,font-size:13px;
     classDef detour fill:#fff3e0,stroke:#e65100,stroke-width:2px,color:#b78103,font-size:13px;
     classDef transplant fill:#f3e5f5,stroke:#4a148c,stroke-width:2.5px,color:#4a148c,font-weight:bold,font-size:13px;
-    n_7c78950(["1. 【文件】sync VERSION_TRE.."]):::default
-    n_62fd4fa(["2. 【修復】balance Whisper .."]):::default
-    n_6471493(["3. 【修復】slim Whisper/LLM.."]):::default
-    n_55744f8(["4. 【功能】add 3-min short-.."]):::default
-    n_dcfc607(["5. 【功能】expand Account H.."]):::default
-    n_6b95cbd(["6. 【修復】remove Gemini sh.."]):::default
-    n_b3fc607(["7. 【維護】add 世華, 國泰世華, 市華.."]):::default
-    n_d85c923(["8. 【功能】add Soft AGC aud.."]):::default
-    n_4432400(["9. 【功能】adopt VoiceType2.."]):::default
-    n_07c0fef(["10. 【維護】還原 LLM temperatu.."]):::default
-    n_6954e6b(["11. 【功能】expand to 7-Groq.."]):::default
-    n_2530fce(["12. 【功能】實裝跨專案 API 金鑰租約自動.."]):::current
-    n_7c78950 --> n_62fd4fa
+    n_62fd4fa(["1. 【修復】balance Whisper .."]):::default
+    n_6471493(["2. 【修復】slim Whisper/LLM.."]):::default
+    n_55744f8(["3. 【功能】add 3-min short-.."]):::default
+    n_dcfc607(["4. 【功能】expand Account H.."]):::default
+    n_6b95cbd(["5. 【修復】remove Gemini sh.."]):::default
+    n_b3fc607(["6. 【維護】add 世華, 國泰世華, 市華.."]):::default
+    n_d85c923(["7. 【功能】add Soft AGC aud.."]):::default
+    n_4432400(["8. 【功能】adopt VoiceType2.."]):::default
+    n_07c0fef(["9. 【維護】還原 LLM temperatu.."]):::default
+    n_6954e6b(["10. 【功能】expand to 7-Groq.."]):::default
+    n_2530fce(["11. 【功能】實裝跨專案 API 金鑰租約自動.."]):::default
+    n_679f261(["12. 【同步】更新專案歷史版本樹 VERSIO.."]):::current
     n_62fd4fa --> n_6471493
     n_6471493 --> n_55744f8
     n_55744f8 --> n_dcfc607
@@ -41,6 +40,7 @@ flowchart TD
     n_4432400 --> n_07c0fef
     n_07c0fef --> n_6954e6b
     n_6954e6b --> n_2530fce
+    n_2530fce --> n_679f261
 ```
 
 ---
@@ -50,18 +50,19 @@ flowchart TD
 
 | 編號 (No.) | 存檔ID (Hash) | 提交時間 | 分支/標籤 | 說明 (Commit Message) | 時光機指令 (前往此版本) |
 | :---: | :---: | :---: | :---: | :--- | :--- |
-| **12** | `2530fce` | 2026-12-06 14:24 |  `HEAD -> main` | 【功能】實裝跨專案 API 金鑰租約自動禮讓機制（讀取 api_lease.json 避開 busy 金鑰並永久保護互動保底專線） | `git checkout 2530fce` |
-| **11** | `6954e6b` | 2026-12-06 14:04 |  `origin/main, origin/HEAD` | 【功能】expand to 7-Groq + 8-Gemini cross-account pool, widen STT timeout to 6s & fix offline app_mode bug 任務 79 | `git checkout 6954e6b` |
-| **10** | `07c0fef` | 2026-12-03 00:02 |  | 【維護】還原 LLM temperature back to 黃金版-era 0.1 | `git checkout 07c0fef` |
-| **9** | `4432400` | 2026-12-02 03:17 |  | 【功能】adopt VoiceType2 natural Whisper prompt, long-text smart paragraphing & window-標題 自動 memory reset 任務 78 | `git checkout 4432400` |
-| **8** | `d85c923` | 2026-12-02 01:51 |  | 【功能】add Soft AGC audio normalization & tune LLM temperature to 0.2 任務 77 | `git checkout d85c923` |
-| **7** | `b3fc607` | 2026-12-02 01:37 |  | 【維護】add 世華, 國泰世華, 市華->世華 & 比進去->補進去 to lexicon | `git checkout b3fc607` |
-| **6** | `6b95cbd` | 2026-12-02 00:41 |  | 【修復】remove Gemini short-audio 429 stall, add >=6 char memory guard, fix 待研究 & return H1/H2 任務 76 | `git checkout 6b95cbd` |
-| **5** | `dcfc607` | 2026-12-01 01:43 |  | 【功能】expand Account H dedicated Gemini short-audio pool to 8-key round-robin 4,000 RPD | `git checkout dcfc607` |
-| **4** | `55744f8` | 2026-12-01 01:39 |  | 【功能】add 3-min short-term dictation memory & dedicated Gemini 3.5 Flash-Lite short-audio fast-track 任務 75 | `git checkout 55744f8` |
-| **3** | `6471493` | 2026-11-30 13:05 |  | 【修復】slim Whisper/LLM prompts by 65% 搭配 動態 dict injection & contextual 校期->效期 任務 74 | `git checkout 6471493` |
-| **2** | `62fd4fa` | 2026-11-27 23:51 |  | 【修復】balance Whisper prompt dimensions 與 uncap full dictionary 針對 LLM homophone self-healing | `git checkout 62fd4fa` |
-| **1** | `7c78950` | 2026-11-27 11:29 |  | 【文件】sync VERSION_TREE 針對 任務 72 | `git checkout 7c78950` |
+| **12** | `679f261` | 2026-12-06 14:24 |  `HEAD -> main, origin/main, origin/HEAD` | 【同步】更新專案歷史版本樹 VERSION_TREE.md | `git checkout 679f261` |
+| **11** | `2530fce` | 2026-12-06 14:24 |  | 【功能】實裝跨專案 API 金鑰租約自動禮讓機制（讀取 api_lease.json 避開 busy 金鑰並永久保護互動保底專線） | `git checkout 2530fce` |
+| **10** | `6954e6b` | 2026-12-06 14:04 |  | 【功能】expand to 7-Groq + 8-Gemini cross-account pool, widen STT timeout to 6s & fix offline app_mode bug 任務 79 | `git checkout 6954e6b` |
+| **9** | `07c0fef` | 2026-12-03 00:02 |  | 【維護】還原 LLM temperature back to 黃金版-era 0.1 | `git checkout 07c0fef` |
+| **8** | `4432400` | 2026-12-02 03:17 |  | 【功能】adopt VoiceType2 natural Whisper prompt, long-text smart paragraphing & window-標題 自動 memory reset 任務 78 | `git checkout 4432400` |
+| **7** | `d85c923` | 2026-12-02 01:51 |  | 【功能】add Soft AGC audio normalization & tune LLM temperature to 0.2 任務 77 | `git checkout d85c923` |
+| **6** | `b3fc607` | 2026-12-02 01:37 |  | 【維護】add 世華, 國泰世華, 市華->世華 & 比進去->補進去 to lexicon | `git checkout b3fc607` |
+| **5** | `6b95cbd` | 2026-12-02 00:41 |  | 【修復】remove Gemini short-audio 429 stall, add >=6 char memory guard, fix 待研究 & return H1/H2 任務 76 | `git checkout 6b95cbd` |
+| **4** | `dcfc607` | 2026-12-01 01:43 |  | 【功能】expand Account H dedicated Gemini short-audio pool to 8-key round-robin 4,000 RPD | `git checkout dcfc607` |
+| **3** | `55744f8` | 2026-12-01 01:39 |  | 【功能】add 3-min short-term dictation memory & dedicated Gemini 3.5 Flash-Lite short-audio fast-track 任務 75 | `git checkout 55744f8` |
+| **2** | `6471493` | 2026-11-30 13:05 |  | 【修復】slim Whisper/LLM prompts by 65% 搭配 動態 dict injection & contextual 校期->效期 任務 74 | `git checkout 6471493` |
+| **1** | `62fd4fa` | 2026-11-27 23:51 |  | 【修復】balance Whisper prompt dimensions 與 uncap full dictionary 針對 LLM homophone self-healing | `git checkout 62fd4fa` |
+| **-** | `7c78950` | 2026-11-27 11:29 |  | 【文件】sync VERSION_TREE 針對 任務 72 | `git checkout 7c78950` |
 | **-** | `785a7bb` | 2026-11-27 11:29 |  | 【修復】upgrade Gemini fallback to gemini-3.5-flash 與 implement silent failover 任務 72 | `git checkout 785a7bb` |
 | **-** | `0264f25` | 2026-11-26 11:57 |  | 【同步】同步日常學習詞彙本機與版本樹更新 任務 71 雙擎交錯實裝 | `git checkout 0264f25` |
 | **-** | `7475ca1` | 2026-11-24 16:35 |  | 【文件】更新版本樹 任務 70 孤島短語三階防護實裝 HEAD -> e918eec | `git checkout 7475ca1` |
@@ -74,7 +75,6 @@ flowchart TD
 | **-** | `209af02` | 2026-11-23 19:12 |  | 【修復】剔除 corrections.json 倒置之 更好➔根號 映射，並強化 ambient 語境長度防護 任務 68 | `git checkout 209af02` |
 | **-** | `bc83599` | 2026-11-23 16:45 |  | 【文件】收工同步版本樹與全局超大腦地圖 | `git checkout bc83599` |
 | **-** | `c38586c` | 2026-11-23 16:07 |  | 【文件】同步收工版本樹 VERSION_TREE SOP-046 多金鑰交替平衡上線 | `git checkout c38586c` |
-| **-** | `7373595` | 2026-11-23 16:07 |  | 【功能】實作 SOP-046 多金鑰跨帳號 1:1 交錯輪替負載平衡與旗艦模型優先保護機制 | `git checkout 7373595` |
 
 ---
 
@@ -85,8 +85,9 @@ flowchart TD
 
 ### 4. 終端完整拓撲圖 (Terminal ASCII Graph)
 ```text
-* 2530fce (HEAD -> main) 【功能】實裝跨專案 API 金鑰租約自動禮讓機制（讀取 api_lease.json 避開 busy 金鑰並永久保護互動保底專線）
-* 6954e6b (origin/main, origin/HEAD) feat: expand to 7-Groq + 8-Gemini cross-account pool, widen STT timeout to 6s & fix offline app_mode bug (Task 79)
+* 679f261 (HEAD -> main, origin/main, origin/HEAD) 【同步】更新專案歷史版本樹 VERSION_TREE.md
+* 2530fce 【功能】實裝跨專案 API 金鑰租約自動禮讓機制（讀取 api_lease.json 避開 busy 金鑰並永久保護互動保底專線）
+* 6954e6b feat: expand to 7-Groq + 8-Gemini cross-account pool, widen STT timeout to 6s & fix offline app_mode bug (Task 79)
 * 07c0fef chore: restore LLM temperature back to golden-era 0.1
 * 4432400 feat: adopt VoiceType2 natural Whisper prompt, long-text smart paragraphing & window-title auto memory reset (Task 78)
 * d85c923 feat: add Soft AGC audio normalization & tune LLM temperature to 0.2 (Task 77)
@@ -109,7 +110,6 @@ flowchart TD
 * 209af02 fix: 剔除 corrections.json 倒置之 更好➔根號 映射，並強化 ambient 語境長度防護 (Task 68)
 * bc83599 docs: 收工同步版本樹與全局超大腦地圖
 * c38586c docs: 同步收工版本樹 VERSION_TREE (SOP-046 多金鑰交替平衡上線)
-* 7373595 feat: 實作 SOP-046 多金鑰跨帳號 1:1 交錯輪替負載平衡與旗艦模型優先保護機制
 ```
 
 ---
