@@ -286,6 +286,7 @@ class KeyboardManager:
         t_stt = 0.0
         t_llm = 0.0
         try:
+            app_mode = app_context.get('mode', 'general') if app_context else 'general'
             app_name = app_context.get('name', '') if app_context else ''
             win_title = app_context.get('title', '') if app_context else ''
             recent_context = get_recent_context(app_name=app_name, window_title=win_title)

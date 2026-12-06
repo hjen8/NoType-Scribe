@@ -87,12 +87,12 @@ def safe_print(*args, **kwargs):
     except Exception:
         pass
 
-def get_client(api_key=None):
+def get_client(api_key=None, timeout: float = 3.5):
     key = api_key or get_current_groq_key()
     if not key:
         return None
-    # 設置 timeout=3.2 與 max_retries=0，壓縮瀑布流重試等待，遭遇 429 或超時立刻拋出由 NoType 毫秒級自動切換備援
-    return Groq(api_key=key, timeout=3.2, max_retries=0)
+    # 預設 timeout=3.5 供 LLM 快速切換；STT 音檔上傳轉錄可傳入較寬鬆之 timeout=6.0 防長音檔誤掉地端
+    return Groq(api_key=key, timeout=timeout, max_retries=0)
 
 def get_dictionary_words() -> str:
     dict_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dictionary.txt')
@@ -183,10 +183,10 @@ def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: 
         prompt_text = f"{base_whisper_prefix}常見詞：" + ", ".join(whisper_core)
 
     last_err = None
-    # 1. 嘗試雲端 Groq Whisper
+    # 1. 嘗試雲端 Groq Whisper（音檔上傳轉錄使用較寬鬆 timeout=6.0，並採 SOP-046 7-Key 輪替）
     if keys:
         for _ in range(max(1, len(keys))):
-            client = get_client()
+            client = get_client(timeout=6.0)
             if not client:
                 break
             try:
@@ -198,6 +198,8 @@ def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: 
                         response_format="text",
                         language="zh"
                     )
+                if len(keys) > 1:
+                    rotate_groq_key()
                 return (transcription, False) if return_meta else transcription
             except Exception as e:
                 err_str = str(e)
