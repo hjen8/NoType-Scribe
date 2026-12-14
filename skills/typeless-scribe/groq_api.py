@@ -176,7 +176,7 @@ def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: 
         prompt_text = f"{base_whisper_prefix}前文：{clipped}" if clipped else base_whisper_prefix
     else:
         whisper_core = [
-            "收工", "SOP", "Skill", "NoType", "王貞云",
+            "收工", "收信", "SOP", "Skill", "NoType", "王貞云",
             "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵",
             "爸爸葯", "霈沄", "語昕", "省峿"
         ]
@@ -522,7 +522,8 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
         "無截圖一": "如截圖一", "無截圖": "如截圖", "入戒圖一": "如截圖一",
         "入戒圖": "如截圖", "入戒徒": "如截圖",
         "肝炎症": "乾眼症", "形式例": "行事曆", "形式力": "行事曆", "行事例": "行事曆",
-        "戴眼酒": "待研究", "戴飲酒": "待研究", "待營救": "待研究", "待燕舊": "待研究"
+        "戴眼酒": "待研究", "戴飲酒": "待研究", "待營救": "待研究", "待燕舊": "待研究",
+        "收細": "收信", "收戲": "收信"
     }
     for wrong, right in cmd_fast.items():
         transcript = transcript.replace(wrong, right)
@@ -569,7 +570,7 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
 
     anchor_words = [
         "王貞云", "霈沄", "語昕", "省峿", "文培亦",
-        "爸爸葯", "翰林", "講義", "龍騰", "NoType", "SOP", "Skill"
+        "爸爸葯", "翰林", "講義", "龍騰", "NoType", "SOP", "Skill", "收信"
     ]
     dynamic_words = list(anchor_words)
     search_pool = f"{transcript} {ambient_context or ''} {recent_context or ''}"
