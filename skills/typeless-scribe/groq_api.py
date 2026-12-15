@@ -178,7 +178,7 @@ def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: 
         whisper_core = [
             "收工", "收信", "SOP", "Skill", "NoType", "王貞云",
             "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵",
-            "爸爸葯", "霈沄", "語昕", "省峿"
+            "爸爸葯", "石星瑩", "石詠瑩", "張杏枝", "霈沄", "語昕", "省峿"
         ]
         prompt_text = f"{base_whisper_prefix}常見詞：" + ", ".join(whisper_core)
 
@@ -523,7 +523,8 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
         "入戒圖": "如截圖", "入戒徒": "如截圖",
         "肝炎症": "乾眼症", "形式例": "行事曆", "形式力": "行事曆", "行事例": "行事曆",
         "戴眼酒": "待研究", "戴飲酒": "待研究", "待營救": "待研究", "待燕舊": "待研究",
-        "收細": "收信", "收戲": "收信"
+        "收細": "收信", "收戲": "收信",
+        "時薪銀": "石星瑩", "時新銀": "石星瑩"
     }
     for wrong, right in cmd_fast.items():
         transcript = transcript.replace(wrong, right)
@@ -568,16 +569,16 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
     except Exception:
         pass
 
+    # 家人/親友/學生/同事人名全量常駐（~31 詞僅 ~65 tokens），避免同音全字錯（如 時薪銀/新贏 ➔ 石星瑩/星瑩）因字面零交集被誤濾
     anchor_words = [
-        "王貞云", "霈沄", "語昕", "省峿", "文培亦",
         "爸爸葯", "翰林", "講義", "龍騰", "NoType", "SOP", "Skill", "收信"
     ]
     dynamic_words = list(anchor_words)
     search_pool = f"{transcript} {ambient_context or ''} {recent_context or ''}"
     search_pool_lower = search_pool.lower()
     matched_extra = []
-    for w in name_words + other_words:
-        if w in dynamic_words:
+    for w in other_words:
+        if w in dynamic_words or w in name_words:
             continue
         if re.fullmatch(r'[A-Za-z0-9_.\-\s]+', w):
             if w.lower() in search_pool_lower:
@@ -587,11 +588,19 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
                 matched_extra.append(w)
     dynamic_words.extend(matched_extra[:25])
 
+    if name_words:
+        names_str = ", ".join(name_words)
+        system_prompt += (
+            f"\n\n【常用家人與學生人名（高優先）】：[{names_str}]\n"
+            f"凡呼叫姓名、人稱稱謂或與人互動語境，遇同音異字（如『新贏➔星瑩』、『時薪銀/時新銀➔石星瑩』）請優先還原為上列正確人名；"
+            f"但在教材書籍物品或一般常用詞語境（如『教師本』、『時薪 200 元』、『重新贏得』）嚴禁硬改成人名！"
+        )
+
     if dynamic_words:
         words_str = ", ".join(dynamic_words)
         system_prompt += (
             f"\n\n【參考專詞】：[{words_str}]\n"
-            f"人名僅於人稱稱謂或與人互動語境套用（教材書籍物品語境如『教師本』勿硬改人名）；其餘專詞遇同音異字或大小寫差異請修正為規範寫法，只輸出純文字修飾結果。"
+            f"遇同音異字或大小寫差異請修正為規範寫法，只輸出純文字修飾結果。"
         )
         
     # 依當前前景視窗 App 模式動態微調修飾風格 (App-Aware Dynamic Tone Adaptation)
