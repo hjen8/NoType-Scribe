@@ -164,8 +164,8 @@ def transcribe_short_audio_gemini(file_path: str, recent_context: str = "", time
 def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: str = "", duration_sec: float = None):
     keys = get_all_groq_keys()
     
-    # Whisper STT 自然語域 Prompt 策略：以自然繁中領域句穩定語域，有前文時只餵純淨前文防稀釋，無前文時附 14 個孤島保底詞
-    base_whisper_prefix = "以下是繁體中文的日常生活、工作記錄、教學筆記與科技對話。"
+    # Whisper STT 自然語域 Prompt 策略：嚴禁放入人名（避免把一般路名/名詞拉偏成人名如「陳德祿」），人名全交由 LLM 層常駐還原
+    base_whisper_prefix = "以下是台灣繁體中文的日常生活、工作記錄、教學筆記與科技對話。"
     if recent_context:
         clipped = ""
         for ch in reversed(recent_context):
@@ -176,9 +176,8 @@ def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: 
         prompt_text = f"{base_whisper_prefix}前文：{clipped}" if clipped else base_whisper_prefix
     else:
         whisper_core = [
-            "收工", "收信", "SOP", "Skill", "NoType", "王貞云",
-            "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵",
-            "爸爸葯", "石星瑩", "石詠瑩", "張杏枝", "霈沄", "語昕", "省峿"
+            "收工", "收信", "SOP", "Skill", "NoType",
+            "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵", "爸爸葯"
         ]
         prompt_text = f"{base_whisper_prefix}常見詞：" + ", ".join(whisper_core)
 
