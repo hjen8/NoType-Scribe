@@ -161,7 +161,15 @@ def transcribe_short_audio_gemini(file_path: str, recent_context: str = "", time
         safe_print(f"[STT] Gemini 短詞直聽異常 ({str(e)[:80]})，秒退 Groq Whisper...")
         return ""
 
+_last_stt_groq_403 = False
+
+def was_last_stt_groq_403() -> bool:
+    """回傳最近一次 STT 是否因 VPN / 網路 IP 遭 Groq 403 Access denied 阻擋（而非全機斷網）"""
+    return _last_stt_groq_403
+
 def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: str = "", duration_sec: float = None):
+    global _last_stt_groq_403
+    _last_stt_groq_403 = False
     keys = get_all_groq_keys()
     
     # Whisper STT 自然語域 Prompt 策略：嚴禁放入人名（避免把一般路名/名詞拉偏成人名如「陳德祿」），人名全交由 LLM 層常駐還原
@@ -220,6 +228,12 @@ def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: 
                         last_err = fallback_err
                         safe_print(f"[STT] Minimal prompt fallback failed: {fallback_err}")
                 
+                # 若為 403 Access denied（典型 VPN/機房 IP 遭 Groq 封鎖），7 支 Key 全會同遭阻擋，立即跳出免浪費時間並標記供 Gemini 救場
+                if "403" in err_str or "access denied" in err_str.lower():
+                    _last_stt_groq_403 = True
+                    safe_print(f"[STT] Groq 403 網路/VPN 阻擋，立即停止無效輪替並轉地端+Gemini 救場 ({err_str[:60]})")
+                    break
+
                 safe_print(f"[STT] Failed ({err_str[:40]}...), rotating key...")
                 if len(keys) > 1:
                     rotate_groq_key()
@@ -507,7 +521,7 @@ def apply_dictionary_post_process(text: str, ambient_context: str = "") -> str:
             
     return text
 
-def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'general', ambient_context: str = "", recent_context: str = "") -> str:
+def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'general', ambient_context: str = "", recent_context: str = "", prefer_gemini_only: bool = False) -> str:
     groq_keys = get_all_groq_keys()
     
     # 0. 快速指令先行轉正 (若 STT 直接命中指令同音誤判，先行轉正避免 LLM 腦補)
@@ -632,7 +646,7 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
     last_err = None
     num_keys = max(1, len(groq_keys))
     
-    if groq_keys:
+    if groq_keys and not prefer_gemini_only:
         for key_attempt in range(num_keys):
             client = get_client()
             if not client:

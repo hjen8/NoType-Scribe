@@ -8,7 +8,7 @@ import pyautogui
 pyautogui.FAILSAFE = False
 from ui_manager import ui
 from audio_logic import AudioRecorder
-from groq_api import transcribe_audio, generate_notes, safe_print, record_recent_utterance, get_recent_context
+from groq_api import transcribe_audio, generate_notes, safe_print, record_recent_utterance, get_recent_context, was_last_stt_groq_403
 from history_manager import HistoryRecord, add_record
 from power_monitor import PowerMonitor
 
@@ -311,24 +311,40 @@ class KeyboardManager:
             
             record.raw_text = transcript.strip()
             
-            if is_offline:
-                # 離線備援模式：跳過雲端 LLM，直接套用本機物理字典與糾錯庫，極速完成並提示長官
+            groq_403_blocked = bool(is_offline and was_last_stt_groq_403())
+            if is_offline and not groq_403_blocked:
+                # 真離線備援模式：跳過雲端 LLM，直接套用本機物理字典與糾錯庫，極速完成並提示長官
                 ui.toast("📡 離線備援：已使用地端語音辨識！", is_error=False, duration=3000)
                 from learning_manager import apply_corrections
                 from groq_api import apply_dictionary_post_process
                 refined_text = apply_dictionary_post_process(apply_corrections(transcript.strip(), ambient_context=ambient_context), ambient_context=ambient_context)
                 record.error_msg = "(地端離線備援)"
             else:
+                if groq_403_blocked:
+                    now_ts = time.time()
+                    last_warn = getattr(self, '_last_vpn_403_toast_ts', 0)
+                    if now_ts - last_warn > 120:
+                        self._last_vpn_403_toast_ts = now_ts
+                        ui.toast("⚠️ 偵測到 VPN/網路遭 Groq 403 阻擋，已切換「地端聽寫 ＋ Gemini 雲端修飾」救場！", is_error=True, duration=4500)
+                    record.error_msg = "(Groq 403 ➔ 地端+Gemini救場)"
+
                 app_mode = app_context.get('mode', 'general') if app_context else 'general'
                 app_name = app_context.get('name', 'App') if app_context else 'App'
-                safe_print(f"[LLM] Starting refinement with App Mode: '{app_mode}' ({app_name}) | Ambient: {len(ambient_context)} chars...")
+                safe_print(f"[LLM] Starting refinement with App Mode: '{app_mode}' ({app_name}) | Ambient: {len(ambient_context)} chars | GeminiOnly={groq_403_blocked}...")
                 start = time.time()
                 
                 def notify_switch(msg):
                     ui.toast(msg, is_error=False, duration=3500)
                     
                 try:
-                    refined_text = generate_notes(transcript, on_model_switch=notify_switch, app_mode=app_mode, ambient_context=ambient_context, recent_context=recent_context)
+                    refined_text = generate_notes(
+                        transcript,
+                        on_model_switch=notify_switch,
+                        app_mode=app_mode,
+                        ambient_context=ambient_context,
+                        recent_context=recent_context,
+                        prefer_gemini_only=groq_403_blocked
+                    )
                 except Exception as llm_err:
                     safe_print(f"[LLM Fallback] ⚠️ LLM 服務異常 ({llm_err})，自動降級使用原始逐字稿並套用糾錯字典！")
                     from learning_manager import apply_corrections
