@@ -641,30 +641,11 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
         "general": ""
     }
     system_prompt += app_tone_instructions.get(app_mode, "")
-
-    # 第一順位主力：Gemini 3.5 Flash（8 跨帳輪替，台灣中文常識與非詞自癒最強；最多試 2 組跨帳 Key，失敗秒退 Groq）
+    
+    # 輪替 Groq Key 與模型清單
     last_err = None
-    gemini_keys = get_all_gemini_keys()
-    if gemini_keys:
-        max_gem_tries = min(len(gemini_keys), 4 if prefer_gemini_only else 2)
-        for _ in range(max_gem_tries):
-            try:
-                curr_k = get_current_gemini_key()
-                safe_print(f"✨ 啟動 Gemini 旗艦修飾 (Key: {curr_k[:10]}...)...")
-                res = generate_notes_gemini(transcript, system_prompt, api_key=curr_k)
-                if res and res.strip():
-                    rotate_gemini_key()
-                    return apply_dictionary_post_process(res.strip(), ambient_context=ambient_context)
-                else:
-                    safe_print("⚠️ Gemini 回傳空字串，輪替下一組金鑰...")
-                    rotate_gemini_key()
-            except Exception as ge:
-                last_err = ge
-                safe_print(f"⚠️ Gemini 金鑰失敗: {ge}，依 SOP-046 輪替下一組金鑰...")
-                rotate_gemini_key()
-
-    # 第二順位備援：輪替 Groq Key 與模型清單（0.5s 極速接手）
     num_keys = max(1, len(groq_keys))
+    
     if groq_keys and not prefer_gemini_only:
         for key_attempt in range(num_keys):
             client = get_client()
@@ -760,8 +741,27 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
                             break
                     continue
                     
+    # 若 Groq 全部失敗或無 Key，嘗試啟動方案 C：Gemini 雙保險備援 (SOP-046 多金鑰跨帳號輪替矩陣)
+    gemini_keys = get_all_gemini_keys()
+    if gemini_keys:
+        for _ in range(min(len(gemini_keys), 4)):
+            try:
+                curr_k = get_current_gemini_key()
+                safe_print(f"🔄 啟動 Gemini 雙保險備援修飾 (Key: {curr_k[:10]}...)...")
+                res = generate_notes_gemini(transcript, system_prompt, api_key=curr_k)
+                if res and res.strip():
+                    rotate_gemini_key()  # SOP-046: 成功調用後輪替，保持 A/B 1:1 交錯
+                    # 靜默容災：Gemini 雙保險無縫備援，不跳桌面 Toast 打擾使用者
+                    return apply_dictionary_post_process(res.strip(), ambient_context=ambient_context)
+                else:
+                    safe_print("⚠️ Gemini 備援回傳空字串，輪替下一組金鑰...")
+                    rotate_gemini_key()
+            except Exception as ge:
+                safe_print(f"⚠️ Gemini 備援金鑰失敗: {ge}，依 SOP-046 輪替下一組金鑰...")
+                rotate_gemini_key()
+            
     # 若完全沒有設定 Key
-    if not groq_keys and not gemini_keys:
+    if not groq_keys and not gemini_key:
         raise ValueError("NEED_KEY: 尚未設定 API Key，請在彈出的設定視窗中貼上金鑰。")
         
     # 若在線模型皆未回傳非空字串（無拋出例外），啟動極限物理保險回退至原始逐字稿
