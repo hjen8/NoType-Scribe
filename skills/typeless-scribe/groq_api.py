@@ -162,14 +162,20 @@ def transcribe_short_audio_gemini(file_path: str, recent_context: str = "", time
         return ""
 
 _last_stt_groq_403 = False
+_last_stt_groq_429 = False
 
 def was_last_stt_groq_403() -> bool:
     """回傳最近一次 STT 是否因 VPN / 網路 IP 遭 Groq 403 Access denied 阻擋（而非全機斷網）"""
     return _last_stt_groq_403
 
+def was_last_stt_groq_429() -> bool:
+    """回傳最近一次 STT 是否因 Groq 429 額度上限退回地端（網路正常，仍可走雲端 LLM 修飾）"""
+    return _last_stt_groq_429
+
 def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: str = "", duration_sec: float = None):
-    global _last_stt_groq_403
+    global _last_stt_groq_403, _last_stt_groq_429
     _last_stt_groq_403 = False
+    _last_stt_groq_429 = False
     keys = get_all_groq_keys()
     
     # Whisper STT 自然語域 Prompt 策略：嚴禁放入人名（避免把一般路名/名詞拉偏成人名如「陳德祿」），人名全交由 LLM 層常駐還原
@@ -233,6 +239,26 @@ def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: 
                     _last_stt_groq_403 = True
                     safe_print(f"[STT] Groq 403 網路/VPN 阻擋，立即停止無效輪替並轉地端+Gemini 救場 ({err_str[:60]})")
                     break
+
+                # 若為 429 額度上限，先嘗試同支 Key 的 whisper-large-v3-turbo 獨立配額，免直接掉地端
+                if "429" in err_str or "rate_limit" in err_str.lower():
+                    _last_stt_groq_429 = True
+                    try:
+                        safe_print("[STT] whisper-large-v3 達 429 上限，嘗試切換 whisper-large-v3-turbo...")
+                        with open(file_path, "rb") as file:
+                            transcription = client.audio.transcriptions.create(
+                                file=(os.path.basename(file_path), file.read()),
+                                model="whisper-large-v3-turbo",
+                                prompt=prompt_text,
+                                response_format="text",
+                                language="zh"
+                            )
+                        if len(keys) > 1:
+                            rotate_groq_key()
+                        return (transcription, False) if return_meta else transcription
+                    except Exception as turbo_err:
+                        last_err = turbo_err
+                        safe_print(f"[STT] whisper-large-v3-turbo 亦失敗 ({str(turbo_err)[:50]}...)")
 
                 safe_print(f"[STT] Failed ({err_str[:40]}...), rotating key...")
                 if len(keys) > 1:

@@ -8,7 +8,7 @@ import pyautogui
 pyautogui.FAILSAFE = False
 from ui_manager import ui
 from audio_logic import AudioRecorder
-from groq_api import transcribe_audio, generate_notes, safe_print, record_recent_utterance, get_recent_context, was_last_stt_groq_403
+from groq_api import transcribe_audio, generate_notes, safe_print, record_recent_utterance, get_recent_context, was_last_stt_groq_403, was_last_stt_groq_429
 from history_manager import HistoryRecord, add_record
 from power_monitor import PowerMonitor
 
@@ -312,7 +312,8 @@ class KeyboardManager:
             record.raw_text = transcript.strip()
             
             groq_403_blocked = bool(is_offline and was_last_stt_groq_403())
-            if is_offline and not groq_403_blocked:
+            groq_429_blocked = bool(is_offline and was_last_stt_groq_429())
+            if is_offline and not groq_403_blocked and not groq_429_blocked:
                 # 真離線備援模式：跳過雲端 LLM，直接套用本機物理字典與糾錯庫，極速完成並提示長官
                 ui.toast("📡 離線備援：已使用地端語音辨識！", is_error=False, duration=3000)
                 from learning_manager import apply_corrections
@@ -327,6 +328,8 @@ class KeyboardManager:
                         self._last_vpn_403_toast_ts = now_ts
                         ui.toast("⚠️ 偵測到 VPN/網路遭 Groq 403 阻擋，已切換「地端聽寫 ＋ Gemini 雲端修飾」救場！", is_error=True, duration=4500)
                     record.error_msg = "(Groq 403 ➔ 地端+Gemini救場)"
+                elif groq_429_blocked:
+                    record.error_msg = "(Groq 429 ➔ 地端+雲端LLM修飾)"
 
                 app_mode = app_context.get('mode', 'general') if app_context else 'general'
                 app_name = app_context.get('name', 'App') if app_context else 'App'
