@@ -54,13 +54,57 @@ def _matches_any(key: str, patterns: list) -> bool:
     return False
 
 
+def _parse_lease_dt(raw: str):
+    if not raw or not isinstance(raw, str):
+        return None
+    s = raw.strip().replace("T", " ")
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.datetime.strptime(s[:len(fmt) + 2].strip(), fmt)
+        except Exception:
+            continue
+    try:
+        return datetime.datetime.fromisoformat(raw.strip().replace("Z", ""))
+    except Exception:
+        return None
+
+
+def _is_lease_busy_active(entry: dict, lease_updated_at: str, max_hours: float = 48.0) -> bool:
+    """判斷 busy 租約是否仍有效，避免他專案忘記改回 idle 造成永久鎖死"""
+    note = str(entry.get("note", ""))
+    # 1. 若備註已明確標示釋放/歸庫/完工，視為已歸還
+    if any(kw in note for kw in ("完工釋放", "已釋放", "已歸庫", "釋放回")):
+        return False
+
+    now = datetime.datetime.now()
+    # 2. 若有明確 expires_at，逾時即自動歸庫
+    expires_raw = entry.get("expires_at")
+    exp_dt = _parse_lease_dt(expires_raw) if expires_raw else None
+    if exp_dt is not None:
+        return now < exp_dt
+
+    # 3. 若無 expires_at，則以 updated_at 超過 max_hours（預設 48 小時）視為疑似遺忘釋放而自動解鎖
+    ref_raw = entry.get("updated_at") or lease_updated_at
+    ref_dt = _parse_lease_dt(ref_raw) if ref_raw else None
+    if ref_dt is not None and (now - ref_dt).total_seconds() > max_hours * 3600:
+        return False
+
+    return True
+
+
 def _filter_keys_by_lease(keys: list, provider: str) -> list:
-    """SOP-046 程式化自動禮讓：避開其他專案標記為 busy 的金鑰，同時永久保護保底專線且絕不清空"""
+    """SOP-046 程式化自動禮讓：避開其他專案標記為 busy 的金鑰，同時永久保護保底專線且防逾期鎖死"""
     if not keys:
         return []
     lease = _load_api_lease()
     if not lease:
         return keys
+
+    lease_updated_at = str(lease.get("updated_at", ""))
+    try:
+        max_hours = float(lease.get("rules", {}).get("auto_expire_hours", 48))
+    except Exception:
+        max_hours = 48.0
 
     protected_patterns = []
     raw_protected = lease.get("protected_keys", {}).get(provider, [])
@@ -77,7 +121,8 @@ def _filter_keys_by_lease(keys: list, provider: str) -> list:
             if status == "protected":
                 protected_patterns.extend(_extract_patterns(entry))
             elif status == "busy":
-                busy_patterns.extend(_extract_patterns(entry))
+                if _is_lease_busy_active(entry, lease_updated_at, max_hours=max_hours):
+                    busy_patterns.extend(_extract_patterns(entry))
 
     if not busy_patterns:
         return keys
