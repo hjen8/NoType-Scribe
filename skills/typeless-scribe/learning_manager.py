@@ -5,10 +5,11 @@ NoType 自適應學習與糾錯管理器 (Active Learning & Correction Memory)
 - 提供全域文字輸出前的物理層強制糾錯替換
 """
 import os
+import sys
 import json
 import re
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 CORRECTIONS_FILE = os.path.join(BASE_DIR, "corrections.json")
 DICTIONARY_FILE = os.path.join(BASE_DIR, "dictionary.txt")
 

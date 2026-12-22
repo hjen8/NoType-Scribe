@@ -3,8 +3,9 @@ import threading
 import os
 import ctypes
 
-# 將所有的輸出導向至 run_log.txt，方便我們在背景模式 (pythonw) 時除錯
-log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run_log.txt')
+# 將所有的輸出導向至 run_log.txt，方便我們在背景模式 (pythonw / NoType.exe) 時除錯
+_app_dir = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+log_path = os.path.join(_app_dir, 'run_log.txt')
 sys.stdout = open(log_path, 'a', encoding='utf-8', buffering=1)
 sys.stderr = sys.stdout
 
@@ -77,7 +78,8 @@ def on_test_student_reminder(icon, item):
 
 def on_open_dictionary_notepad(icon, item):
     import subprocess
-    dict_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dictionary.txt')
+    base_dir = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    dict_path = os.path.join(base_dir, 'dictionary.txt')
     subprocess.Popen(['notepad.exe', dict_path])
 
 kb_manager = None

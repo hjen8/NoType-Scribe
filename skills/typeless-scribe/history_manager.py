@@ -4,12 +4,14 @@ NoType 歷史紀錄管理器
 - 程式重啟或系統關機後自動載入，紀錄永不丟失
 """
 import os
+import sys
 import json
 import time as _time
 from datetime import datetime
 
 MAX_RECORDS = 1000
-HISTORY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.json")
+_BASE_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+HISTORY_FILE = os.path.join(_BASE_DIR, "history.json")
 
 def get_audio_dir():
     r"""優先使用 S:\NoType_Audio (RAMDISK 快取)，若無 S 槽 (如一般筆電) 則自適應降級至 %TEMP%\NoType_Audio"""

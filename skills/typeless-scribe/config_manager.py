@@ -1,8 +1,9 @@
 import json
 import os
+import sys
 
-# 使用絕對路徑，確保開機啟動時即使工作目錄錯誤，也能找到 config.json
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# 使用絕對路徑，確保開機啟動或打包為免安裝版 (PyInstaller) 時，都能正確讀寫同目錄之 config.json
+BASE_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 API_LEASE_FILE = r"E:\AI_Work\TOOLs\api_lease.json"
 

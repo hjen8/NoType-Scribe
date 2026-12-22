@@ -1,8 +1,9 @@
 import os
+import sys
 import shutil
 import datetime
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 
 # 優先備份目標：Dropbox Brain 專屬目錄
 DROPBOX_CANDIDATES = [

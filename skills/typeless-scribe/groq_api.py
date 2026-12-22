@@ -95,7 +95,8 @@ def get_client(api_key=None, timeout: float = 3.5):
     return Groq(api_key=key, timeout=timeout, max_retries=0)
 
 def get_dictionary_words() -> str:
-    dict_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dictionary.txt')
+    base_dir = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    dict_path = os.path.join(base_dir, 'dictionary.txt')
     if not os.path.exists(dict_path):
         return ""
     words = []

@@ -8,9 +8,10 @@ NoType 專屬字典管理器 (Dictionary Manager)
 - 支援一鍵匯出為標準 UTF-8 文字檔
 """
 import os
+import sys
 from datetime import datetime
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 DICTIONARY_FILE = os.path.join(BASE_DIR, "dictionary.txt")
 
 HEADER_TEMPLATE = """# 在此輸入您的專屬詞彙，每行一個。
