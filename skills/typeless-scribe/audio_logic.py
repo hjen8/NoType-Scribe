@@ -173,8 +173,10 @@ class AudioRecorder:
                     effective_sr = max(8000, int(round(raw_sr)))
                 print(
                     f"[Audio] ⚠️ 偵測到取樣率異常偏移: wall={duration:.1f}s vs wav={expected_dur:.1f}s "
-                    f"(ratio={sr_ratio:.2f}x) -> 自動校正寫入 SR={effective_sr}Hz"
+                    f"(ratio={sr_ratio:.2f}x) -> 自動校正寫入 SR={effective_sr}Hz，並排程強制重置 PortAudio 引擎"
                 )
+                # 僅改寫檔 SR 無法修復已錯亂之 USB/MME 緩衝區音質，必須強制重置 PortAudio 讓下一句恢復純淨 16kHz
+                self._pending_reset = True
         
         # 儲存到音檔快取目錄 (帶時間戳)
         output_path = generate_audio_filename()
