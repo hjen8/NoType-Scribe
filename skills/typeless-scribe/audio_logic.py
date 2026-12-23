@@ -83,30 +83,72 @@ class AudioRecorder:
             print("[Audio] Executing deferred audio pipeline reset after recording finished...")
             self.reset_audio_engine(force=True)
 
+    def _find_wasapi_input_device(self):
+        """優先尋找與目前系統預設麥克風同名之 Windows WASAPI 原生裝置，徹底繞開 MME 模擬層與取樣率錯亂"""
+        try:
+            default_info = sd.query_devices(kind='input')
+            default_name = str(default_info.get('name', '')).strip()
+            wasapi_idx = None
+            for idx, api in enumerate(sd.query_hostapis()):
+                if 'wasapi' in str(api.get('name', '')).lower():
+                    wasapi_idx = idx
+                    break
+            if wasapi_idx is None:
+                return None, None
+            # 1. 優先同名精準匹配
+            for i, d in enumerate(sd.query_devices()):
+                if d.get('hostapi') == wasapi_idx and d.get('max_input_channels', 0) >= self.channels:
+                    if str(d.get('name', '')).strip() == default_name:
+                        return i, str(d.get('name', '')).strip()
+            # 2. 次選前綴匹配（MME 名稱偶爾會被截斷至 31 字元）
+            if default_name:
+                for i, d in enumerate(sd.query_devices()):
+                    if d.get('hostapi') == wasapi_idx and d.get('max_input_channels', 0) >= self.channels:
+                        dname = str(d.get('name', '')).strip()
+                        if dname.startswith(default_name) or default_name.startswith(dname):
+                            return i, dname
+        except Exception as e:
+            print(f"[Audio] WASAPI probe failed: {e}")
+        return None, None
+
+    def _open_input_stream(self):
+        """開啟錄音串流：優先 WASAPI 原生通道，失敗自動回退系統預設通道"""
+        wasapi_dev, wasapi_name = self._find_wasapi_input_device()
+        if wasapi_dev is not None:
+            try:
+                stream = sd.InputStream(
+                    device=wasapi_dev,
+                    samplerate=self.samplerate,
+                    channels=self.channels,
+                    callback=self.callback
+                )
+                stream.start()
+                print(f"[Audio] Using WASAPI native input [{wasapi_dev}]: {wasapi_name} ({self.samplerate}Hz)")
+                return stream
+            except Exception as we:
+                print(f"[Audio] WASAPI open failed ({we}), falling back to default input device...")
+        stream = sd.InputStream(
+            samplerate=self.samplerate,
+            channels=self.channels,
+            callback=self.callback
+        )
+        stream.start()
+        return stream
+
     def start_recording(self):
         self.recording = True
         self.q = queue.Queue()
         self.start_time = _time.time()
         
         try:
-            self.stream = sd.InputStream(
-                samplerate=self.samplerate,
-                channels=self.channels,
-                callback=self.callback
-            )
-            self.stream.start()
+            self.stream = self._open_input_stream()
         except Exception as e:
             print(f"[Audio] Failed to open InputStream ({e}), triggering self-healing reset...")
             # 發生例外時，自動重置 PortAudio 引擎並重試一次 (隨需自癒)
             if self.reset_audio_engine():
                 _time.sleep(0.05)
                 self.recording = True
-                self.stream = sd.InputStream(
-                    samplerate=self.samplerate,
-                    channels=self.channels,
-                    callback=self.callback
-                )
-                self.stream.start()
+                self.stream = self._open_input_stream()
                 print("[Audio] Self-healing succeeded: InputStream started on second attempt.")
             else:
                 raise e
