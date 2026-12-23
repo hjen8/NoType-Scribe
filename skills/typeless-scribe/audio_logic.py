@@ -157,11 +157,29 @@ class AudioRecorder:
 
         # Soft AGC 安全音量正規化：拉升輕聲語音至清晰區間
         audio_data, final_rms, agc_gain = apply_soft_agc(audio_data, rms)
+
+        # 動態真實取樣率自動校正：防範 USB 麥克風/MME 驅動誤送 32kHz(2x)/48kHz(3x) 導致音檔變慢動作怪聲
+        effective_sr = self.samplerate
+        expected_dur = len(audio_data) / float(self.samplerate)
+        if duration > 0:
+            sr_ratio = expected_dur / duration
+            if sr_ratio > 1.25 or sr_ratio < 0.80:
+                raw_sr = len(audio_data) / duration
+                std_srs = (8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000)
+                nearest = min(std_srs, key=lambda s: abs(s - raw_sr))
+                if abs(nearest - raw_sr) / float(nearest) <= 0.10:
+                    effective_sr = nearest
+                else:
+                    effective_sr = max(8000, int(round(raw_sr)))
+                print(
+                    f"[Audio] ⚠️ 偵測到取樣率異常偏移: wall={duration:.1f}s vs wav={expected_dur:.1f}s "
+                    f"(ratio={sr_ratio:.2f}x) -> 自動校正寫入 SR={effective_sr}Hz"
+                )
         
         # 儲存到音檔快取目錄 (帶時間戳)
         output_path = generate_audio_filename()
         try:
-            sf.write(output_path, audio_data, self.samplerate)
+            sf.write(output_path, audio_data, effective_sr)
         except Exception as e:
             print(f"[Audio] Warning: Failed to write to {output_path} ({e}), falling back to local fallback...")
             try:
@@ -169,7 +187,7 @@ class AudioRecorder:
                 fallback_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "temp_audio")
                 os.makedirs(fallback_dir, exist_ok=True)
                 output_path = os.path.join(fallback_dir, f"temp_{int(_time.time())}.wav")
-                sf.write(output_path, audio_data, self.samplerate)
+                sf.write(output_path, audio_data, effective_sr)
             except Exception as e2:
                 print(f"[Audio] Critical: Audio write failed completely ({e2})")
                 self._check_and_run_pending_reset()
