@@ -192,7 +192,7 @@ def transcribe_audio(file_path: str, return_meta: bool = False, recent_context: 
     else:
         whisper_core = [
             "收工", "收信", "SOP", "Skill", "NoType",
-            "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵", "爸爸葯"
+            "截圖", "如截圖", "金鑰", "S磁碟", "波浪鍵", "爸爸葯", "心智圖"
         ]
         prompt_text = f"{base_whisper_prefix}常見詞：" + ", ".join(whisper_core)
 
@@ -613,7 +613,10 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
         "肝炎症": "乾眼症", "形式例": "行事曆", "形式力": "行事曆", "行事例": "行事曆",
         "戴眼酒": "待研究", "戴飲酒": "待研究", "待營救": "待研究", "待燕舊": "待研究",
         "收細": "收信", "收戲": "收信",
-        "時薪銀": "石星瑩", "時新銀": "石星瑩"
+        "時薪銀": "石星瑩", "時新銀": "石星瑩",
+        "新字圖": "心智圖", "新製圖": "心智圖", "心字圖": "心智圖", "新智圖": "心智圖",
+        "心志圖": "心智圖", "新志圖": "心智圖", "星智圖": "心智圖", "薪智圖": "心智圖", "心製圖": "心智圖",
+        "以表版": "儀表板", "以表板": "儀表板", "儀表版": "儀表板"
     }
     for wrong, right in cmd_fast.items():
         transcript = transcript.replace(wrong, right)
@@ -660,7 +663,7 @@ def generate_notes(transcript: str, on_model_switch=None, app_mode: str = 'gener
 
     # 家人/親友/學生/同事人名全量常駐（~31 詞僅 ~65 tokens），避免同音全字錯（如 時薪銀/新贏 ➔ 石星瑩/星瑩）因字面零交集被誤濾
     anchor_words = [
-        "爸爸葯", "翰林", "講義", "龍騰", "NoType", "SOP", "Skill", "收信"
+        "爸爸葯", "翰林", "講義", "龍騰", "NoType", "SOP", "Skill", "收信", "心智圖"
     ]
     dynamic_words = list(anchor_words)
     search_pool = f"{transcript} {ambient_context or ''} {recent_context or ''}"
