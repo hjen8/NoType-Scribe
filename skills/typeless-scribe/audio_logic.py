@@ -2,6 +2,7 @@ import sounddevice as sd
 import soundfile as sf
 import numpy as np
 import queue
+import threading
 import time as _time
 from history_manager import generate_audio_filename
 
@@ -39,11 +40,26 @@ class AudioRecorder:
         self.stream = None
         self.start_time = 0
         self._pending_reset = False
+        self._lock = threading.Lock()
+        self._session_gen = 0
+
+    def _close_stream_safe(self, stream):
+        if stream is None:
+            return
+        try:
+            stream.stop()
+        except Exception:
+            pass
+        try:
+            stream.close()
+        except Exception:
+            pass
 
     def callback(self, indata, frames, time, status):
         if status:
             print(f"[Audio] warning: {status}")
-        self.q.put(indata.copy())
+        if self.recording:
+            self.q.put(indata.copy())
 
     def reset_audio_engine(self, force=False):
         """重置底層 PortAudio 引擎與當前錄音串流 (用於休眠喚醒或裝置插拔時)"""
@@ -136,42 +152,68 @@ class AudioRecorder:
         return stream
 
     def start_recording(self):
-        self.recording = True
-        self.q = queue.Queue()
-        self.start_time = _time.time()
-        
+        with self._lock:
+            self._session_gen += 1
+            my_gen = self._session_gen
+            stale_stream = self.stream
+            self.stream = None
+            self.recording = True
+            self.q = queue.Queue()
+            self.start_time = _time.time()
+        self._close_stream_safe(stale_stream)
+
         try:
-            self.stream = self._open_input_stream()
+            new_stream = self._open_input_stream()
         except Exception as e:
             print(f"[Audio] Failed to open InputStream ({e}), triggering self-healing reset...")
+            # 若已被 stop 取消則不再重試
+            with self._lock:
+                if my_gen != self._session_gen or not self.recording:
+                    print("[Audio] Stale start cancelled during error recovery.")
+                    return
             # 發生例外時，自動重置 PortAudio 引擎並重試一次 (隨需自癒)
-            if self.reset_audio_engine():
+            if self.reset_audio_engine(force=True):
                 _time.sleep(0.05)
-                self.recording = True
-                self.stream = self._open_input_stream()
+                with self._lock:
+                    if my_gen != self._session_gen:
+                        print("[Audio] Stale start cancelled after reset.")
+                        return
+                    self.recording = True
+                new_stream = self._open_input_stream()
                 print("[Audio] Self-healing succeeded: InputStream started on second attempt.")
             else:
                 raise e
 
+        with self._lock:
+            if my_gen != self._session_gen or not self.recording:
+                # 在開串流期間已觸發 stop 或新一輪 start，立刻關閉此過期串流防止疊開
+                print(f"[Audio] Stale stream open cancelled (gen {my_gen} != {self._session_gen}), preventing overlap.")
+                stale = new_stream
+            else:
+                stale = self.stream
+                self.stream = new_stream
+                stale = None
+        if stale is not None:
+            self._close_stream_safe(stale)
+
     def stop_recording(self):
         """停止錄音，回傳 (file_path, duration_sec, reason) 或 (None, 0, reason)"""
-        if not self.recording:
+        with self._lock:
+            self._session_gen += 1
+            was_recording = self.recording
+            self.recording = False
+            stream_to_close = self.stream
+            self.stream = None
+            start_time = self.start_time
+            q_local = self.q
+
+        self._close_stream_safe(stream_to_close)
+
+        if not was_recording:
             self._check_and_run_pending_reset()
             return None, 0, "not_recording"
-        
-        self.recording = False
-        if self.stream is not None:
-            try:
-                self.stream.stop()
-            except Exception:
-                pass
-            try:
-                self.stream.close()
-            except Exception:
-                pass
-            self.stream = None
-        
-        duration = _time.time() - self.start_time
+
+        duration = _time.time() - start_time
         
         # 防呆：錄音時間太短，視為誤觸
         if duration < MIN_RECORD_SECONDS:
@@ -180,8 +222,8 @@ class AudioRecorder:
             return None, 0, "too_short"
         
         audio_data = []
-        while not self.q.empty():
-            audio_data.append(self.q.get())
+        while not q_local.empty():
+            audio_data.append(q_local.get())
             
         if not audio_data:
             print("[Audio] No audio data captured.")
