@@ -466,19 +466,25 @@ class KeyboardManager:
         # 核心解耦：將音效卡串流開啟 (sd.InputStream) 與畫面嗅探全面移入後台線程！
         # 讓 Windows 底層低階鍵盤鉤子 (_win32_filter) 在 < 0.05ms 內極速向 Windows OS 返回！
         # 徹底杜絕 Windows LowLevelHooksTimeout (200ms) 靜默拔鉤與整台筆電鍵盤卡死癱瘓致命問題！
-        def _start_worker():
+        # 核心解耦：將畫面嗅探與音效卡串流開啟完全拆為兩條獨立後台線程！
+        # 1) 畫面嗅探僅作 LLM 補充熱詞，絕對不可阻塞麥克風啟動（防 everything.exe 等巨量清單 UIA 卡死）
+        target_hwnd = self.target_hwnd
+        app_name = self.app_context.get('name', '')
+        def _ambient_worker():
             try:
                 from screen_context import get_foreground_window_text
-                text = get_foreground_window_text(self.target_hwnd)
+                text = get_foreground_window_text(target_hwnd, app_name=app_name)
                 if text:
                     self.ambient_context = text
                     safe_print(f"[Ambient] 畫面語境嗅探完成 ({len(text)} 字元)")
             except Exception as e:
                 safe_print(f"[Ambient Sniff Error] {e}")
-                
+
+        # 2) 麥克風啟動立即執行，零等待、零阻塞
+        def _start_worker():
             try:
                 self.recorder.start_recording()
-                safe_print(f"[REC] Audio stream active (App: {self.app_context['name']})")
+                safe_print(f"[REC] Audio stream active (App: {app_name})")
             except Exception as e:
                 safe_print(f"[REC Start Error] {e}")
                 self.is_recording = False
@@ -489,6 +495,7 @@ class KeyboardManager:
                     pass
 
         threading.Thread(target=_start_worker, daemon=True).start()
+        threading.Thread(target=_ambient_worker, daemon=True).start()
 
     def _on_recording_timeout(self):
         """單次錄音達 120 秒上限時自動觸發安全截斷與處理 (1-52)"""

@@ -6,11 +6,11 @@ import ctypes
 import re
 import time
 
-def get_foreground_window_text(hwnd=None, max_chars=800, timeout_sec=0.08) -> str:
+def get_foreground_window_text(hwnd=None, max_chars=800, timeout_sec=0.08, app_name: str = "") -> str:
     """
     從前景視窗中探測最後可見文字 (Visible Text)：
     - 優先使用 Win32 UI Automation 探測焦點視窗或文字容器
-    - 嚴格設定超時保護 (0.08s)，若逾時或出錯立即回退，絕不阻塞錄音主流程
+    - 嚴格設定超時保護 (0.08s)，並跳過巨型虛擬清單程式 (如 everything.exe)，絕不阻塞錄音主流程
     """
     if not hwnd:
         hwnd = ctypes.windll.user32.GetForegroundWindow()
@@ -26,6 +26,10 @@ def get_foreground_window_text(hwnd=None, max_chars=800, timeout_sec=0.08) -> st
     title = title_buf.value.strip()
     if title:
         collected.append(title)
+
+    # 高危虛擬清單軟體：GetChildren() 一次可能阻塞 COM/UIA 數秒至數十秒，直接只取視窗標題 (0ms)
+    if (app_name or "").lower() in {"everything.exe", "everything64.exe", "totalcmd.exe", "totalcmd64.exe"}:
+        return " ".join(collected)
         
     # 2. 使用 UI Automation 探測控制項中的可見文字
     try:
@@ -71,6 +75,8 @@ def get_foreground_window_text(hwnd=None, max_chars=800, timeout_sec=0.08) -> st
                         except Exception:
                             pass
                             
+                    if curr.ControlTypeName in ("ListControl", "DataGridControl", "TreeControl"):
+                        continue
                     children = curr.GetChildren()
                     if len(children) > 15:
                         children = children[-15:]
